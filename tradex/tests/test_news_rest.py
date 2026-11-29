@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from tradex.api.schemas import ERR_BAD_REQUEST, ERR_OK
+from tradex.api.schemas import ERR_BAD_REQUEST, ERR_DATA_SOURCE_UNREACHABLE, ERR_OK
 
 
 def _build_min_app():
@@ -120,3 +120,76 @@ class TestNewsMcpContract:
 
         a = news_service.get_company_announcements(symbol="600519", num_results=5)
         assert "announcements" in a
+
+
+class TestFinanceCalendarEndpoints:
+    """任务池 #58 M1：/api/v1/news/macro-calendar 与 /financial-calendar 端点。
+
+    service 层 patch 掉（不打真网），只验 envelope 契约与参数传递。
+    """
+
+    def test_macro_calendar_returns_envelope(self):
+        from unittest.mock import patch
+
+        from tradex.service import global_news_service
+
+        fake = {"start_date": "2026-12-01", "end_date": "2026-12-31",
+                "country": "", "events": [{"时间": "2026-12-04", "指标": "非农",
+                                           "重要性": "高"}], "source": "wsc_api", "count": 1}
+        app = _build_min_app()
+        client = TestClient(app)
+        with patch.object(global_news_service, "get_macro_calendar", return_value=fake):
+            resp = client.get(
+                "/api/v1/news/macro-calendar"
+                "?start_date=2026-12-01&end_date=2026-12-31&country=&min_importance=%E9%AB%98"
+            )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["code"] == ERR_OK
+        assert body["data"]["count"] == 1
+        assert body["data"]["events"][0]["指标"] == "非农"
+
+    def test_macro_calendar_source_failure_returns_502(self):
+        from unittest.mock import patch
+
+        from tradex.service import global_news_service
+
+        app = _build_min_app()
+        client = TestClient(app)
+        with patch.object(global_news_service, "get_macro_calendar",
+                          side_effect=RuntimeError("wsc 断源")):
+            resp = client.get("/api/v1/news/macro-calendar")
+        assert resp.status_code == 502
+        assert resp.json()["code"] == ERR_DATA_SOURCE_UNREACHABLE
+
+    def test_financial_calendar_returns_records(self):
+        from unittest.mock import patch
+
+        import pandas as pd
+
+        from tradex.service import news_service
+
+        fake_df = pd.DataFrame([{"公告标题": "预约披露", "披露时间": "2026-12-20"}])
+        app = _build_min_app()
+        client = TestClient(app)
+        with patch.object(news_service, "get_financial_calendar", return_value=fake_df):
+            resp = client.get("/api/v1/news/financial-calendar?date=20261220")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["code"] == ERR_OK
+        assert body["data"]["count"] == 1
+        assert body["data"]["events"][0]["公告标题"] == "预约披露"
+
+    def test_financial_calendar_none_returns_empty_events(self):
+        from unittest.mock import patch
+
+        from tradex.service import news_service
+
+        app = _build_min_app()
+        client = TestClient(app)
+        with patch.object(news_service, "get_financial_calendar", return_value=None):
+            resp = client.get("/api/v1/news/financial-calendar")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["data"]["events"] == []
+        assert body["data"]["count"] == 0

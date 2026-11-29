@@ -120,10 +120,18 @@ def fetch_wallstreetcn_lives(
 # 全球宏观日历 — macro_calendar
 # ============================================================
 
+# 2026-11-30 域名迁移（任务池 #58 M1）：旧 api-ddc-wallstreetcn.com 已 NXDOMAIN
+# （阿里/腾讯公共 DNS 双确认），现役端点 = 华尔街见闻日历页实际调用的
+# api-one-wscn.awtmt.com/apiv1/finance/macrodatas（start/end 为 Unix 秒时间戳，
+# 实测 2026-12 全月 544 条、importance 四级 1-4）。字段映射对齐 akshare
+# macro_info_ws（同端点）：public_date/country/title/importance/actual/forecast/previous。
+_WSC_CALENDAR_URL = "https://api-one-wscn.awtmt.com/apiv1/finance/macrodatas"
+
+
 def fetch_macro_calendar(
     start_date: str = "",
     end_date: str = "",
-    country: str = "",  # "" 全部 / "中国" / "美国" / "欧元区" / "日本"
+    country: str = "",  # "" 全部 / "中国" / "美国" / "欧元区" / "日本"（本地过滤，新接口无 country 参数）
     min_importance: str = "",  # "" 全部 / "高" / "中" / "低"
     **kwargs,
 ) -> pd.DataFrame:
@@ -132,32 +140,41 @@ def fetch_macro_calendar(
     Args:
         start_date: YYYY-MM-DD
         end_date: YYYY-MM-DD
-        country: 国家/地区过滤
-        min_importance: 重要性过滤
+        country: 国家/地区过滤（本地过滤；新接口无服务端 country 参数）
+        min_importance: 重要性过滤（本地过滤）
 
     Returns:
         DataFrame with columns: 时间, 国家/地区, 指标, 重要性, 公布值, 预期值, 前值
     """
     try:
         from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+
         if not end_date:
             end_date = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
         if not start_date:
             start_date = datetime.now().strftime("%Y-%m-%d")
 
-        url = "https://api-ddc-wallstreetcn.com/mapi/wapi/v2/calendar/list"
-        params = {
-            "start_date": start_date,
-            "end_date": end_date,
-            "country": country,
-        }
+        sh = ZoneInfo("Asia/Shanghai")
+        start_ts = int(
+            datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=sh).timestamp()
+        )
+        end_ts = int(
+            (
+                datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=sh)
+                + timedelta(days=1)
+                - timedelta(seconds=1)
+            ).timestamp()
+        )
+        params = {"start": str(start_ts), "end": str(end_ts)}
         headers = {
             "User-Agent": _UA,
             "Referer": "https://wallstreetcn.com/calendar",
             "Accept": "application/json",
         }
         resp = curl_requests.get(
-            url, params=params, headers=headers, timeout=_TIMEOUT, impersonate="chrome120"
+            _WSC_CALENDAR_URL, params=params, headers=headers,
+            timeout=_TIMEOUT, impersonate="chrome120",
         )
         resp.raise_for_status()
         data = resp.json()
@@ -167,20 +184,31 @@ def fetch_macro_calendar(
         if not items:
             raise RuntimeError("华尔街见闻宏观日历返回空载荷（断源或结构变化）")
 
-        importance_map = {1: "低", 2: "中", 3: "高"}
+        # 新接口 importance 四级：4=头条级事件 / 3=核心数据 → 「高」；2=中；1=低
+        importance_map = {1: "低", 2: "中", 3: "高", 4: "高"}
         rows = []
         for it in items:
             importance = importance_map.get(it.get("importance") or 0, "中")
             if min_importance and importance != min_importance:
                 continue
+            country_val = str(it.get("country") or "").strip()
+            if country and country_val != country:
+                continue
+            pub_ts = it.get("public_date") or 0
+            try:
+                pub_time = (
+                    datetime.fromtimestamp(int(pub_ts), tz=sh).strftime("%Y-%m-%d %H:%M")
+                )
+            except (ValueError, TypeError, OSError):
+                pub_time = ""
             rows.append({
-                "时间": (it.get("pub_time") or it.get("date") or "").strip(),
-                "国家/地区": (it.get("country") or it.get("region") or "").strip(),
-                "指标": (it.get("title") or it.get("indicator") or "").strip(),
+                "时间": pub_time,
+                "国家/地区": country_val,
+                "指标": str(it.get("title") or "").strip(),
                 "重要性": importance,
-                "公布值": (it.get("actual") or "").strip(),
-                "预期值": (it.get("forecast") or "").strip(),
-                "前值": (it.get("previous") or "").strip(),
+                "公布值": str(it.get("actual") or "").strip(),
+                "预期值": str(it.get("forecast") or "").strip(),
+                "前值": str(it.get("previous") or "").strip(),
             })
         if not rows:
             return pd.DataFrame()
