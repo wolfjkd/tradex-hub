@@ -9,6 +9,8 @@
 - GET /event/share-buyback?symbol=600519        股票回购
 - GET /event/equity-pledge?symbol=600519        股权质押
 - GET /event/ipo-calendar                       新股日历
+- GET /event/restricted-release                 限售解禁按日汇总（任务池 #58 M2）
+- GET /event/restricted-release-detail          限售解禁个股明细（同上）
 """
 
 from __future__ import annotations
@@ -100,3 +102,25 @@ def ipo_calendar(
     return serve_envelope(lambda: event_service.get_ipo_calendar(
             days_ahead=days_ahead, limit=limit
         ))
+
+@router.get("/restricted-release", response_model=Envelope[dict])
+def restricted_release(
+    start_date: str = Query("", description="起始日 YYYYMMDD，留空当月 1 日"),
+    end_date: str = Query("", description="截止日 YYYYMMDD，留空当月月末"),
+) -> Envelope[dict]:
+    """限售解禁-按日汇总（全市场；金额单位元）。"""
+    return serve_envelope(lambda: event_service.get_restricted_release_summary(
+        start_date=start_date, end_date=end_date
+    ))
+
+
+@router.get("/restricted-release-detail", response_model=Envelope[dict])
+def restricted_release_detail(
+    start_date: str = Query("", description="起始日 YYYYMMDD，留空当月 1 日"),
+    end_date: str = Query("", description="截止日 YYYYMMDD，留空当月月末"),
+    limit: int = Query(20, ge=1, le=200),
+) -> Envelope[dict]:
+    """限售解禁-个股明细（按解禁市值降序取头部）。"""
+    return serve_envelope(lambda: event_service.get_restricted_release_detail(
+        start_date=start_date, end_date=end_date, limit=limit
+    ))

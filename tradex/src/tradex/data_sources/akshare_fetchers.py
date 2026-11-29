@@ -1547,3 +1547,85 @@ def fetch_trading_calendar(year: int = 0, month: int = 0, **kwargs) -> pd.DataFr
 # 做 ≥60s 级缓存」）——push2 clist 对高频有 IP 风控，模块级最小间隔兜底
 
 
+
+
+# ============================================================
+# 限售解禁 — restricted_release（任务池 #58 M2，2026-11-30）
+# akshare 直调（summary 内部按位置重命名列，字段名不可依赖——只信 akshare 出口）
+# ============================================================
+
+def fetch_restricted_release_summary(
+    start_date: str = "",
+    end_date: str = "",
+    **kwargs,
+) -> pd.DataFrame:
+    """限售解禁-按日汇总（akshare stock_restricted_release_summary_em，全市场口径）。
+
+    Args:
+        start_date/end_date: 'YYYYMMDD'（留空 = 当月 1 日至月末）
+
+    Returns:
+        DataFrame with columns: 解禁时间, 当日解禁股票家数, 解禁数量, 实际解禁市值
+        （解禁数量单位：股；实际解禁市值单位：元）
+    """
+    try:
+        from calendar import monthrange
+        from datetime import date as _d
+        today = _d.today()
+        if not end_date:
+            end_date = f"{today.year:04d}{today.month:02d}{monthrange(today.year, today.month)[1]:02d}"
+        if not start_date:
+            start_date = end_date[:6] + "01"
+        df = _ak().stock_restricted_release_summary_em(
+            symbol="全部股票", start_date=start_date, end_date=end_date
+        )
+        if df is None or df.empty:
+            return pd.DataFrame()
+        cols = ["解禁时间", "当日解禁股票家数", "解禁数量", "实际解禁市值"]
+        out = df[[c for c in cols if c in df.columns]].copy()
+        out["解禁时间"] = out["解禁时间"].astype(str).str.replace("-", "", regex=False)
+        return out.reset_index(drop=True)
+
+    except Exception as e:
+        logger.warning("fetch_restricted_release_summary failed: %s", e)
+        raise  # 失败必须抛出，由 SmartRouter 记账降级
+
+
+def fetch_restricted_release_detail(
+    start_date: str = "",
+    end_date: str = "",
+    limit: int = 100,
+    **kwargs,
+) -> pd.DataFrame:
+    """限售解禁-个股明细（akshare stock_restricted_release_detail_em）。
+
+    Args:
+        start_date/end_date: 'YYYYMMDD'（留空 = 当月 1 日至月末）
+        limit: 返回条数上限（按实际解禁市值降序截取；防上百行淹没）
+
+    Returns:
+        DataFrame with columns: 股票代码, 股票简称, 解禁时间, 实际解禁市值（元）
+    """
+    try:
+        from calendar import monthrange
+        from datetime import date as _d
+        today = _d.today()
+        if not end_date:
+            end_date = f"{today.year:04d}{today.month:02d}{monthrange(today.year, today.month)[1]:02d}"
+        if not start_date:
+            start_date = end_date[:6] + "01"
+        df = _ak().stock_restricted_release_detail_em(start_date=start_date, end_date=end_date)
+        if df is None or df.empty:
+            return pd.DataFrame()
+        cols = ["股票代码", "股票简称", "解禁时间", "实际解禁市值"]
+        out = df[[c for c in cols if c in df.columns]].copy()
+        out["解禁时间"] = out["解禁时间"].astype(str).str.replace("-", "", regex=False)
+        if "实际解禁市值" in out.columns:
+            out = out.sort_values("实际解禁市值", ascending=False)
+            if limit and len(out) > limit:
+                out = out.head(limit)
+        return out.reset_index(drop=True)
+
+    except Exception as e:
+        logger.warning("fetch_restricted_release_detail failed: %s", e)
+        raise  # 失败必须抛出，由 SmartRouter 记账降级

@@ -133,3 +133,31 @@ def get_ipo_calendar(days_ahead: int = 30, limit: int = 50) -> dict[str, Any]:
         return {"ipos": records, "source": src, "count": len(records)}
 
     return cache.get_or_set(f"ipo_calendar:{days_ahead}:{limit}", _factory, TTL_DAILY)
+
+
+def get_restricted_release_summary(start_date: str = "", end_date: str = "") -> dict[str, Any]:
+    """限售解禁-按日汇总（任务池 #58 M2）。"""
+    def _factory() -> dict[str, Any]:
+        df, src = _router.route(
+            "restricted_release_summary", start_date=start_date, end_date=end_date
+        )
+        records = _df_to_records(df, max_rows=100)
+        return {"days": records, "source": src, "count": len(records)}
+
+    return cache.get_or_set(
+        f"restricted_release_summary:{start_date}:{end_date}", _factory, TTL_DAILY
+    )
+
+
+def get_restricted_release_detail(start_date: str = "", end_date: str = "", limit: int = 20) -> dict[str, Any]:
+    """限售解禁-个股明细（按解禁市值降序截头部，防上百行淹没）。"""
+    def _factory() -> dict[str, Any]:
+        df, src = _router.route(
+            "restricted_release_detail", start_date=start_date, end_date=end_date, limit=limit
+        )
+        records = _df_to_records(df, max_rows=limit)
+        return {"stocks": records, "source": src, "count": len(records)}
+
+    return cache.get_or_set(
+        f"restricted_release_detail:{start_date}:{end_date}:{limit}", _factory, TTL_DAILY
+    )

@@ -280,6 +280,8 @@ _SOURCE_TABLE: tuple[tuple[str, str, object, int, bool], ...] = (
     ("share_buyback", "em_datacenter", evtd.fetch_share_buyback, 999, False),
     ("equity_pledge", "em_datacenter", evtd.fetch_equity_pledge, 999, False),
     ("ipo_calendar", "em_datacenter", evtd.fetch_ipo_calendar, 999, False),
+    ("restricted_release_summary", "akshare_em", akf.fetch_restricted_release_summary, 999, False),
+    ("restricted_release_detail", "akshare_em", akf.fetch_restricted_release_detail, 999, False),
 # ── 指数追踪：2026-09-28 死源剥离（老板拍板）──
 # 中证 zealink 域名（csi-web.cn.zealink.com）全球 DNS 失效、国证 API 404，
 # index_constituents / index_weights / index_valuation 三类型双源齐挂，
