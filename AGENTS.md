@@ -72,4 +72,6 @@
   `scripts/check_exit_shapes.py`（MCP 出口形态 AST 枚举 × EXEMPTIONS.md 表一比对，`--list` 全量三列清单）、
   `scripts/check_readme_counts.py`（README 计数 vs 实跑）、
   `scripts/check_changelog_claims.py`（CHANGELOG 措辞 vs git log，`--selftest` 自证）；
+  `scripts/check_mcp_venv.py`（WorkBuddy 托管 venv 自检，**手动 CLI**（依赖本机 WorkBuddy 环境，不挂门）：
+  pyvenv.cfg / 关键依赖 / tradex 版本与 editable 指向；升级后四步「自检 → 补包 → 重启 MCP → `--probe-http` 网关探针」见脚本 docstring）；
   REST 端点计数在 `tests/test_rest_count.py` 断言（改端点四处一体：断言/README badge/正文/CHANGELOG）。

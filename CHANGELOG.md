@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **F401/F841 全仓清零**（#63）：202 处未用 import + 16 处未用局部变量清理（分 tools / data_sources / service+api / tests / legacy 五批独立 commit，单批可回滚，运行时行为零变化）；`scripts/check_pyflakes.py` 扩为 **F821 + F401/F841 三合门**（F401/F841 支持 `# noqa` 书面豁免，兼容 re-export 与故意副作用 import 不裸放过），AGENTS.md / pyproject 口径同步；附带修正 kpl 实时情绪测试的过期快照断言（原钉 2026-11-06 `==32`，实时读数必随交易日漂移，改结构与数量合法性断言）
 - **QI-ARCH-22 `_code6` / `_prefixed_code` 同义收敛**（#64）：删除 `akshare_backup` 两份私有副本，统一改指 `utils/symbol.normalize_code_bare` / `normalize_code_with_prefix`（公共家单点，220 样本等价性零差异）；原 `akshare_fetchers` 兼容 re-export 同步下架，调用方全量改指；行为锁定测试 3→14 例（补 sh/sz/bj 前缀映射、ETF/可转债/北交所特例、大小写与已带前缀形态）
 
+### Added（运维自检 #65，2026-11-30）
+- **`scripts/check_mcp_venv.py`**：WorkBuddy 托管 venv 只读自检——pyvenv.cfg（home/executable 悬空，11-28 vendor python 挪位事故形态）/ 关键依赖 import（pypdf·akshare·eltdx·fastapi·mcp·pandas·curl_cffi）/ `tradex.__version__` vs 仓库 VERSION / editable 指向本仓库四类检查；`--probe-http` 追加网关 `/health`（版本+工具数）与 `get_official_sources` 同源 REST 行为探针。升级后四步流程（自检→补包→重启 MCP→探针）固化在脚本 docstring 与 AGENTS.md 指针
+
 ---
 
 ## [3.10.0] - 2026-11-30（OFFSRC-00 境外官方源全量 + 月度金融日历 + 文档工具链）
