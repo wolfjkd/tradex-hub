@@ -167,6 +167,13 @@ class TestFedRssParse:
         raw = json.loads(row["raw_json"])
         assert raw["category"] == "Monetary Policy"
 
+    def test_summary_has_cn_category_prefix(self):
+        """老板 2026-11-28「全英文看不懂」：summary 前缀中文类别，title 保留英文原文。"""
+        df = _parse_fed_rss(_FED_RSS_SAMPLE, limit=10)
+        assert df.iloc[0]["summary"].startswith("【货币政策/议息】")
+        assert df.iloc[1]["summary"].startswith("【监管政策】")
+        assert "Federal Open Market Committee" in df.iloc[0]["title"]
+
     def test_parse_limit_truncates(self):
         df = _parse_fed_rss(_FED_RSS_SAMPLE, limit=1)
         assert len(df) == 1

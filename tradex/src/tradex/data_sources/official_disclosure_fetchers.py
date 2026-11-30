@@ -138,6 +138,30 @@ def _rows_to_df(rows: list[dict]) -> pd.DataFrame:
 
 _FED_RSS_URL = "https://www.federalreserve.gov/feeds/press_all.xml"
 
+# 公告标题 → 中文分类标签（规则式关键词映射，诚实分类不机翻原文——
+# 老板 2026-11-28 反馈「全英文看不懂」；title 保留英文原文 + summary 前缀中文类别）
+_FED_CATEGORY_RULES: tuple[tuple[str, str], ...] = (
+    ("fomc|federal open market committee|monetary policy|discount rate", "货币政策/议息"),
+    ("enforcement", "执法行动"),
+    ("chair|speech|testimony", "主席讲话"),
+    ("supervision|regulat|guidance|proposal|comment period", "监管政策"),
+    ("financial stability", "金融稳定"),
+    ("payment|check|settlement", "支付清算"),
+    ("consumer|community|lending|mortgage|credit", "消费信贷"),
+    ("survey|report|release", "数据发布"),
+    ("appointment|designation|announce winners|award", "人事/奖项"),
+    ("minutes", "会议纪要"),
+)
+
+
+def _fed_cn_tag(title: str, category: str = "") -> str:
+    """Fed 公告标题/分类 → 中文类别标签（规则命中，未命中给「其他公告」）。"""
+    hay = f"{title} {category}".lower()
+    for pattern, tag in _FED_CATEGORY_RULES:
+        if re.search(pattern, hay):
+            return tag
+    return "其他公告"
+
 
 def _parse_fed_rss(xml_bytes: bytes, limit: int) -> pd.DataFrame:
     """解析 Fed press_all RSS（标准 RSS 2.0：title/link/guid/description/category/pubDate）。"""
@@ -181,7 +205,7 @@ def _parse_fed_rss(xml_bytes: bytes, limit: int) -> pd.DataFrame:
             "publish_time": publish_utc,
             "effective_time": "",
             "title": title,
-            "summary": _text("description"),
+            "summary": f"【{_fed_cn_tag(title, category)}】{_text('description')}",
             "url": link,
             "securities": "[]",
             "source_grade": "official",
@@ -611,12 +635,24 @@ def _parse_msci_announcements(enum_html: str, limit: int) -> pd.DataFrame:
 
 
 def _fetch_msci(limit: int, data: str = "list", review_period: str = "", **kwargs) -> pd.DataFrame:
-    """MSCI 分发入口。
+    """MSCI 分发入口（app2 静态域偶发抖动，全程 1 次自动重试——P00 附录 SSL 握手超时先例）。
 
     data="list"（默认）：最新（或指定期次）China A 名单明细，每条 add/delete 一行；
     data="dates"：未来期次日历（ir_dates.csv，P07 倒计时数据源）；
     data="summary"：公告摘要哨兵（Announcement 枚举 + DocGet）。
     """
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            return _fetch_msci_once(limit, data, review_period)
+        except OfficialDisclosureSourceError as exc:
+            last_exc = exc
+            if attempt == 0:
+                logger.warning("fetch_msci 第一次失败，重试: %s", exc)
+    raise last_exc  # type: ignore[misc]
+
+
+def _fetch_msci_once(limit: int, data: str, review_period: str) -> pd.DataFrame:
     kind = (data or "list").strip().lower()
     if kind == "list":
         links = _parse_msci_review_links(
