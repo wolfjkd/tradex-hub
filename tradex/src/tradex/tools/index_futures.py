@@ -9,7 +9,7 @@
 现货走 7709 标准协议（`eltdx_fetchers`），口径纯函数在
 `service/index_futures_service`——与 TradeX 看板同一份实现。
 
-缓存（FUTB-03）：三视图共用「过期先返旧值 + 后台单飞刷新」语义，完整数据 60s /
+缓存（FUTB-03）：四视图共用「过期先返旧值 + 后台单飞刷新」语义，完整数据 60s /
 残缺 15s / 空 5s。请求线程不等上游：有旧值立返（信封标 `stale`），无旧值最多等
 5s 后返空态（标 `loading`）并继续后台拉取；网关启动时已预热快照。
 
@@ -25,7 +25,7 @@ from ..service import index_futures_service
 from ._mcp_serve import mcp_serve
 
 # 视图扩展位：新增视图只改此元组与 _build 分支（未知 view 仍走 ValueError）
-SUPPORTED_VIEWS: tuple[str, ...] = ("snapshot", "trend", "chain")
+SUPPORTED_VIEWS: tuple[str, ...] = ("snapshot", "trend", "chain", "intraday")
 
 
 async def get_index_futures_basis(
@@ -40,7 +40,8 @@ async def get_index_futures_basis(
 
     Args:
         view: 视图。"snapshot" = 四品种当前快照；"trend" = 多日日终基差率序列
-            + 四品种当前年化与分位；"chain" = 单品种全挂牌合约明细。
+            + 四品种当前年化与分位；"chain" = 单品种全挂牌合约明细；
+            "intraday" = 当日分时基差率（期货 × 指数分钟线按 HHMM 对齐）。
         days: trend 视图的窗口（20 或 60，其余按 20）。
         product: chain 视图的品种 id（IF/IH/IC/IM，缺省 IC）。
 
@@ -53,7 +54,10 @@ async def get_index_futures_basis(
         - chain：ok + id + name + idx_price + rows[]（code/type/expiry/dte/
           fut_price/fut_chg_pct/basis/basis_pct/annual/hist_n/rank/status/
           action）+ percentiles（rank 为合约上市以来全史分位，与 trend 口径不同）
-        单品种缺数时该品种字段为 null（不整单失败）。
+        - intraday：day + series[]（t = HHMM，IF/IH/IC/IM 分时基差率%）；
+          只取两侧分钟线的**交集**（缺分钟不补齐）；收盘/非交易时段
+          series 为空是合法答案（不是失败）
+        单品种缺数时该品种字段为 null 或键缺失（不整单失败）。
 
         缓存状态位（所有视图）：cache_hit=true 命中未过期缓存；stale=true 返的
         是过期旧值（后台正在刷新）；loading=true 无旧值且等满 5s（后台继续拉）；
@@ -70,6 +74,8 @@ async def get_index_futures_basis(
             return index_futures_service.trend(days)
         if view == "chain":
             return index_futures_service.chain_detail((product or "IC").strip().upper())
+        if view == "intraday":
+            return index_futures_service.intraday()
         return index_futures_service.snapshot()
 
     # 出口仍走 mcp_serve 单点直出（出口形态护栏 `check_exit_shapes.py` 只认这一形态，

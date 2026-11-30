@@ -482,14 +482,18 @@ class TestEnvelopeAndKeys:
         assert svc.chain_detail("XX") == {"ok": False, "reason": "未知品种 XX"}
         assert cache.get_stale(svc.cache_key("chain", product="XX")) is None
 
-    def test_cache_keys_cover_three_views_only(self):
-        """本票只覆盖 snapshot / trend:20|60 / chain:<product>；intraday 归 FUTB-04。"""
+    def test_cache_keys_cover_four_views(self):
+        """四视图各一键：snapshot / trend:20|60 / chain:<product> / intraday:<交易日>。
+
+        FUTB-03 时本用例锁的是「intraday 不在覆盖范围」；FUTB-04 扩视图后同步
+        改成四视图断言（是**边界锁随票推进**，不是回归失败）。
+        """
         assert svc.cache_key("snapshot") == "index_futures:snapshot"
         assert svc.cache_key("trend", days=20) == "index_futures:trend:20"
         assert svc.cache_key("trend", days=60) == "index_futures:trend:60"
         assert svc.cache_key("trend", days=7) == "index_futures:trend:20"
         assert svc.cache_key("chain", product="ic") == "index_futures:chain:IC"
-        assert all("intraday" not in svc.cache_key(v) for v in ("snapshot", "trend", "chain"))
+        assert svc.cache_key("intraday", day="20261130") == "index_futures:intraday:20261130"
 
 
 # ════════════════════════════════════════════════════════════════

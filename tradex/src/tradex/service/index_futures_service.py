@@ -1,4 +1,4 @@
-"""期指升贴水服务层（FUTBASIS 下沉，2026-11-30；本票补 trend / chain 视图）。
+"""期指升贴水服务层（FUTBASIS 下沉，2026-11-30；FUTB-02 补 trend / chain、FUTB-04 补 intraday）。
 
 口径与字段形态与 TradeX 看板 `tradex_app/modules/futures_basis.py`（下沉前唯一
 实现）**逐字等价**：
@@ -13,13 +13,14 @@
 - `snapshot`：四品种当前快照（FUTB-01）
 - `trend`：多日日终基差率序列 + 四品种当前年化与**窗口**分位（FUTB-02）
 - `chain`：单品种全挂牌合约明细 + **合约全史**分位（FUTB-02）
-- `intraday`：分时（FUTB-04）
+- `intraday`：当日分时基差率（期货 × 指数分钟线按 HHMM 对齐；FUTB-04）
+  — **只做读数**：不落库、不采样（历史落库留看板，D3）
 
 分层：本模块不直接碰网络——期货走 `cffex_fetchers`（7727 扩展协议，独立
 单例），现货走 `eltdx_fetchers`（7709 标准协议，已在 SmartRouter 注册）。
 依赖方向只能是 `tradex → tradex-hub`，本模块不得 import `tradex_app`。
 
-缓存（FUTB-03，2026-11-30）：三视图全部经 `utils/stale_cache` 出入——**请求线程
+缓存（FUTB-03，2026-11-30）：四视图全部经 `utils/stale_cache` 出入——**请求线程
 绝不等上游**（有旧值先返旧值 + 后台单飞刷新；无旧值最多等 5s），三档 TTL（完整
 60s / 残缺 15s / 空 5s）由 `ttl_policy` 经 `get_or_set` 的 store 回调表达，本模块
 **不 import cache、不手写 get/set**（硬约定 7）。缓存键由 `cache_key` 单点生成。
@@ -56,23 +57,32 @@ _CACHE_PREFIX = "index_futures"
 
 # ── 缓存键与三档 TTL（FUTB-03）─────────────────────────────────
 
-def cache_key(view: str, *, days: int = 20, product: str | None = None) -> str:
+def cache_key(
+    view: str, *, days: int = 20, product: str | None = None, day: str | None = None
+) -> str:
     """缓存键单点（每视图/参数各一键）。
 
-    本批只覆盖 `snapshot` / `trend:20|60` / `chain:<product>`；`intraday` 归 FUTB-04，
-    届时只在 `SUPPORTED_VIEWS` 与 `_build` 分支扩展，键生成沿用本函数。
+    覆盖 `snapshot` / `trend:20|60` / `chain:<product>` / `intraday:<交易日>`。
+    intraday 的键**必须含交易日**：跨日若复用同一键，开盘后头 60 秒会拿到
+    昨日序列（看板单键 `intraday` 的已知边界，下沉时按日分键修正）。
+    未传 `day` 时取当日（`YYYYMMDD`）。
     """
     if view == "snapshot":
         return f"{_CACHE_PREFIX}:snapshot"
     if view == "trend":
         return f"{_CACHE_PREFIX}:trend:{60 if days == 60 else 20}"
+    if view == "intraday":
+        return f"{_CACHE_PREFIX}:intraday:{day or _today().strftime('%Y%m%d')}"
     return f"{_CACHE_PREFIX}:chain:{(product or 'IC').strip().upper()}"
 
 
 def ttl_policy(view: str, value: dict[str, Any]) -> tuple[bool, int]:
     """三档 TTL（看板 `_cache_ttl` 同款）：完整 60s / 残缺 15s / 空 5s。
 
-    「残缺」只对快照成立（缺品种数已知）；trend / chain 与看板一致只有空/非空两档。
+    「残缺」只对快照成立（缺品种数已知）；trend / intraday / chain 与看板一致
+    只有空/非空两档。**series 类视图（trend / intraday）读 `series`，chain 读
+    `rows`**——按 `view != "trend"` 折叠会把 intraday 误判成 chain，完整分时
+    也只落 5s（FUTB-04 回归锁）。
     返回值即 `get_or_set` 的 store 回调契约 `(是否落缓存, 有效 TTL)`。
     """
     if view == "snapshot":
@@ -82,7 +92,7 @@ def ttl_policy(view: str, value: dict[str, Any]) -> tuple[bool, int]:
         if count < len(PRODUCTS):
             return True, stale_cache.TTL_PARTIAL_SEC
         return True, stale_cache.TTL_FULL_SEC
-    series_field = "series" if view == "trend" else "rows"
+    series_field = "series" if view in ("trend", "intraday") else "rows"
     if not value.get(series_field):
         return True, stale_cache.TTL_EMPTY_SEC
     return True, stale_cache.TTL_FULL_SEC
@@ -104,6 +114,11 @@ def _empty_chain(prod: dict[str, str]) -> dict[str, Any]:
         },
         "cached_at": "",
     }
+
+
+def _empty_intraday(day: str) -> dict[str, Any]:
+    """分时空态骨架（与看板 `intraday()` 的空态同形：带当日 day）。"""
+    return {"day": day, "series": [], "cached_at": ""}
 
 
 def _now() -> datetime:
@@ -550,6 +565,92 @@ def _build_chain(prod: dict[str, str], now: date | None = None) -> dict[str, Any
     }
 
 
+# ── 当日分时（期货 × 指数分钟线按 HHMM 对齐）─────────────────────
+
+def _fut_minute_points(day: str) -> dict[str, list[tuple[int, float]]]:
+    """四品种期货分钟点（7727 扩展协议，串行；单品种失败缺线）。
+
+    取数层 `fetch_futures_minute_points` 已就位（FUTB-02 补齐），本视图是其
+    第一个生产消费方。返回 `[(HHMM int, 价格)]`。
+    """
+    out: dict[str, list[tuple[int, float]]] = {}
+    for p in PRODUCTS:
+        try:
+            out[p["id"]] = cffex_fetchers.fetch_futures_minute_points(p["fut"], day)
+        except Exception as e:  # noqa: BLE001 - 单品种失败缺线，其余品种照常
+            logger.warning("分时期货失败 %s: %s", p["id"], e)
+    return out
+
+
+def _idx_minute_points(day: str) -> dict[str, list[tuple[int, float]]]:
+    """四现货指数分钟点（7709 标准协议，串行；单品种失败缺线）。
+
+    中文列名解析（与看板同款）：时间取「时间」列，`replace(":","")[:4]` 转
+    HHMM int（不足 4 位的坏行剔除）；价格取「价格」（缺失回退 price / close），
+    ≤0 剔除。
+    """
+    from ..data_sources.eltdx_fetchers import fetch_minute_history
+
+    out: dict[str, list[tuple[int, float]]] = {}
+    for p in PRODUCTS:
+        try:
+            idx_df = fetch_minute_history(p["idx"], trading_date=day)
+            pts: list[tuple[int, float]] = []
+            if idx_df is not None and hasattr(idx_df, "columns"):
+                for _, row in idx_df.iterrows():
+                    t = str(row.get("时间", row.get("time", "")))
+                    price = float(row.get("价格", row.get("price", row.get("close", 0))) or 0)
+                    if len(t) >= 4 and price > 0:
+                        hhmm = int(t.replace(":", "")[:4].ljust(4, "0"))
+                        pts.append((hhmm, price))
+            out[p["id"]] = pts
+        except Exception as e:  # noqa: BLE001 - 单品种失败缺线
+            logger.warning("分时现货失败 %s: %s", p["idx"], e)
+    return out
+
+
+def build_intraday(day: str | None = None) -> dict[str, Any]:
+    """当日分时基差率构建（后台刷新线程执行；期货/现货两组并行）。
+
+    输出 `{day, series:[{t, IF, IH, IC, IM}], cached_at}` 与看板 `_build_intraday`
+    逐字同形：按 HHMM 取两侧**交集**（缺分钟不补齐、不插值），行按 t 升序，
+    某品种缺该分钟 → 该行不含该品种键（看板同款：键缺失而非 null）。
+
+    非交易时段 / 收盘后两侧分钟线可能都为空 → `series: []` + 当日 `day` 是
+    **合法答案**，不是失败（不抛错、不造 error）。
+    """
+    day = day or _today().strftime("%Y%m%d")
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="futures-intraday") as pool:
+        f_fut = pool.submit(_fut_minute_points, day)
+        f_idx = pool.submit(_idx_minute_points, day)
+        fut = f_fut.result()
+        idx = f_idx.result()
+    per_id: dict[str, dict[int, float]] = {}
+    for p in PRODUCTS:
+        per_id[p["id"]] = dict(align_pair_series(fut.get(p["id"], []), idx.get(p["id"], [])))
+    keys = sorted(set().union(*(s.keys() for s in per_id.values()))) if per_id else []
+    series = [
+        {"t": k, **{pid: round(per_id[pid][k], 4) for pid in per_id if k in per_id[pid]}}
+        for k in keys
+    ]
+    return {"day": day, "series": series, "cached_at": _now().strftime("%H:%M:%S")}
+
+
+def intraday() -> dict[str, Any]:
+    """当日分时基差率（缓存语义同 `snapshot`：旧值优先 / 后台单飞 / 三档 TTL）。
+
+    键为 `intraday:<交易日>`——跨日切新键，开盘后不会读到昨日序列。
+    空分时按 5s 短缓存自愈；请求线程绝不等上游。
+    """
+    day = _today().strftime("%Y%m%d")
+    return stale_cache.get_or_refresh(
+        cache_key("intraday", day=day),
+        lambda: build_intraday(day),
+        _empty_intraday(day),
+        policy=lambda value: ttl_policy("intraday", value),
+    )
+
+
 # ── 缓存运维面（预热 / 强制刷新）────────────────────────────────
 
 def warm_snapshot() -> None:
@@ -562,9 +663,14 @@ def warm_snapshot() -> None:
     )
 
 
-def clear_cache() -> None:
-    """清空三视图缓存与单飞登记（测试隔离 / 手工强制刷新）。"""
+def clear_cache(day: str | None = None) -> None:
+    """清空四视图缓存（测试隔离 / 手工强制刷新）。
+
+    intraday 的键含交易日，无参时清当日；测试若冻结了行情时钟，传入该日
+    即可精确清除对应的日键。
+    """
     keys = [cache_key("snapshot")]
     keys += [cache_key("trend", days=d) for d in (20, 60)]
     keys += [cache_key("chain", product=p["id"]) for p in PRODUCTS]
+    keys += [cache_key("intraday", day=day)]
     stale_cache.invalidate(*keys)

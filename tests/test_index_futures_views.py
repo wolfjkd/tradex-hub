@@ -530,7 +530,7 @@ class TestChainView:
 
 class TestMcpToolViews:
     def test_supported_views_tuple(self):
-        assert tool_mod.SUPPORTED_VIEWS == ("snapshot", "trend", "chain")
+        assert tool_mod.SUPPORTED_VIEWS == ("snapshot", "trend", "chain", "intraday")
 
     def test_trend_view_dispatch(self, monkeypatch):
         keys = _keys(20)
