@@ -15,10 +15,8 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import time
-from typing import Any
+import re
 
 import pandas as pd
 from curl_cffi import requests as curl_requests
@@ -33,6 +31,63 @@ _TIMEOUT = 15
 # 华尔街见闻 7×24 快讯 — wallstreetcn_lives
 # ============================================================
 
+# 2026-11-30 域名迁移（任务池 #58 遗留工单）：7×24 快讯与宏观日历同批迁移。
+# 旧端点 api-ddc-wallstreetcn.com/mapi/wapi/v2/live/list 已 NXDOMAIN（实测 DNSError），
+# 现役端点 = api-one-wscn.awtmt.com/apiv1/content/lives（同一 API 网关，与日历
+# macrodatas 同主机）。差异三处：①频道用字符串名（global-channel 等）而非数字
+# channel_id；②翻页游标来自响应 data.next_cursor（旧 last_time 已失效，服务端忽略）；
+# ③正文在 content_text（纯文本），content 为 HTML 版本，title 多为空串。
+_WSC_LIVES_URL = "https://api-one-wscn.awtmt.com/apiv1/content/lives"
+
+# 旧接口 channel_id → 新接口 channel 名。important 沿用旧语义（旧接口与 global 同
+# channel_id -820，本轮不擅自改过滤口径；若要「只看重要」，需另行按 score 阈值过滤）。
+_WSC_LIVE_CHANNELS = {
+    "global": "global-channel",
+    "important": "global-channel",
+    "a-stock": "a-stock-channel",
+    "us-stock": "us-stock-channel",
+    "forex": "forex-channel",
+    "commodity": "commodity-channel",
+}
+
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _parse_wsc_lives(items: list[dict], channel: str) -> list[dict]:
+    """lives 原始 items → 输出行（纯函数，不触网，供单测覆盖字段映射）。"""
+    from datetime import datetime, timezone
+
+    rows: list[dict] = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        content_text = str(it.get("content_text") or "").strip()
+        if not content_text:
+            content_text = _TAG_RE.sub("", str(it.get("content") or "")).strip()
+        title = str(it.get("title") or "").strip()
+        if not title:
+            # 7×24 快讯多数无标题，用正文首句兜底（旧实现留空，下游展示列全空）
+            title = content_text[:60]
+
+        ctime = it.get("display_time") or it.get("created_at") or 0
+        try:
+            if int(ctime) <= 0:  # 缺字段不能落成 1970-01-01（卡上比空值更误导）
+                raise ValueError("no timestamp")
+            dt = datetime.fromtimestamp(int(ctime), tz=timezone.utc).astimezone()
+            pub_time = dt.strftime("%Y-%m-%d %H:%M:%S")
+        except (ValueError, TypeError, OSError, OverflowError):
+            pub_time = ""
+
+        rows.append({
+            "标题": title,
+            "内容": content_text[:500],  # 截断长内容
+            "发布时间": pub_time,
+            "频道": channel,
+            "原文链接": it.get("uri", ""),
+        })
+    return rows
+
+
 def fetch_wallstreetcn_lives(
     channel: str = "global",  # global / important / a-stock / us-stock / forex / commodity
     limit: int = 30,
@@ -44,31 +99,18 @@ def fetch_wallstreetcn_lives(
     Args:
         channel: 频道过滤（默认全部）
         limit: 返回条数（最大 100）
-        cursor: 翻页游标（首页留空，下一页传上一页最后一条的 score）
+        cursor: 翻页游标（首页留空；下一页传上游 data.next_cursor，见 _WSC_LIVES_URL 注）
 
     Returns:
-        DataFrame with columns: 标题, 内容, 发布时间, 频道
+        DataFrame with columns: 标题, 内容, 发布时间, 频道, 原文链接
     """
     try:
-        channel_map = {
-            "global": "-820",
-            "important": "-820",
-            "a-stock": "-710",
-            "us-stock": "-830",
-            "forex": "-840",
-            "commodity": "-880",
-        }
-        channel_id = channel_map.get(channel, "-820")
-        url = "https://api-ddc-wallstreetcn.com/mapi/wapi/v2/live/list"
-        params = {
-            "channel_id": channel_id,
-            "accept": "1,2,3",
+        params: dict[str, str] = {
+            "channel": _WSC_LIVE_CHANNELS.get(channel, "global-channel"),
             "limit": str(min(max(limit, 1), 100)),
         }
         if cursor:
-            params["last_time"] = cursor
-        else:
-            params["last_time"] = str(int(time.time()))
+            params["cursor"] = str(cursor)
 
         headers = {
             "User-Agent": _UA,
@@ -76,7 +118,8 @@ def fetch_wallstreetcn_lives(
             "Accept": "application/json",
         }
         resp = curl_requests.get(
-            url, params=params, headers=headers, timeout=_TIMEOUT, impersonate="chrome120"
+            _WSC_LIVES_URL, params=params, headers=headers, timeout=_TIMEOUT,
+            impersonate="chrome120",
         )
         resp.raise_for_status()
         data = resp.json()
@@ -85,28 +128,7 @@ def fetch_wallstreetcn_lives(
         if not items:
             raise RuntimeError(f"华尔街见闻快讯返回空载荷（断源或结构变化）: {channel}")
 
-        rows = []
-        from datetime import datetime, timezone
-        for it in items:
-            title = (it.get("title") or "").strip()
-            content_html = it.get("content") or ""
-            # 去 HTML 标签
-            import re
-            content = re.sub(r"<[^>]+>", "", content_html).strip()
-            ctime = it.get("display_time") or it.get("created_at") or 0
-            try:
-                dt = datetime.fromtimestamp(int(ctime), tz=timezone.utc).astimezone()
-                pub_time = dt.strftime("%Y-%m-%d %H:%M:%S")
-            except (ValueError, TypeError):
-                pub_time = ""
-
-            rows.append({
-                "标题": title,
-                "内容": content[:500],  # 截断长内容
-                "发布时间": pub_time,
-                "频道": channel,
-                "原文链接": it.get("uri", ""),
-            })
+        rows = _parse_wsc_lives(items, channel)
         if not rows:
             return pd.DataFrame()
         return pd.DataFrame(rows)
