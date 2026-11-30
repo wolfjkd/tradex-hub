@@ -43,6 +43,7 @@ def get_wallstreetcn_lives(
         records = _df_to_records(df, max_rows=limit)
         return {
             "channel": channel, "lives": records,
+            "next_cursor": str(getattr(df, "attrs", {}).get("next_cursor") or ""),
             "source": src, "count": len(records),
         }
 

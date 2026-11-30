@@ -123,15 +123,22 @@ def fetch_wallstreetcn_lives(
         )
         resp.raise_for_status()
         data = resp.json()
-        items = (data.get("data") or {}).get("items") or []
+        data_block = data.get("data") or {}
+        items = data_block.get("items") or []
+        # 翻页游标随响应回传（末页/缺字段为空串），由 DataFrame attrs 带到 service 层。
+        next_cursor = str(data_block.get("next_cursor") or "")
         # QI-STD-26（工单 17）：7×24 快讯流正常永不为空，空载荷 = 断源/结构变化。
         if not items:
             raise RuntimeError(f"华尔街见闻快讯返回空载荷（断源或结构变化）: {channel}")
 
         rows = _parse_wsc_lives(items, channel)
         if not rows:
-            return pd.DataFrame()
-        return pd.DataFrame(rows)
+            empty = pd.DataFrame()
+            empty.attrs["next_cursor"] = next_cursor
+            return empty
+        df = pd.DataFrame(rows)
+        df.attrs["next_cursor"] = next_cursor
+        return df
 
     except Exception as e:
         logger.warning("fetch_wallstreetcn_lives(%s) failed: %s", channel, e)

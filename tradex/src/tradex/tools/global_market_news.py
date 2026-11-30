@@ -39,7 +39,8 @@ async def get_wallstreetcn_lives(
         cursor: 翻页游标（首页留空）
 
     Returns:
-        快讯列表 (JSON)，含标题、内容、发布时间、频道、原文链接。
+        快讯列表 (JSON)，含标题、内容、发布时间、频道、原文链接；
+        next_cursor 为下一页游标（末页为空串，下一页请求原样传回 cursor）。
     """
     return mcp_serve(
         "get_wallstreetcn_lives",

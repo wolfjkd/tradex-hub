@@ -156,6 +156,19 @@ def test_cursor_omitted_when_empty(captured):
     assert "cursor" not in captured["calls"][0]["params"]
 
 
+def test_next_cursor_exposed_in_attrs(captured):
+    captured["payload"] = {
+        "data": {"items": [{"content_text": "x"}], "next_cursor": "1796005280"}
+    }
+    df = fetch_wallstreetcn_lives()
+    assert df.attrs["next_cursor"] == "1796005280"
+
+
+def test_next_cursor_empty_when_absent(captured):
+    df = fetch_wallstreetcn_lives()
+    assert df.attrs["next_cursor"] == ""
+
+
 @pytest.mark.parametrize("limit,expected", [(0, "1"), (-5, "1"), (500, "100"), (30, "30")])
 def test_limit_clamped(captured, limit, expected):
     fetch_wallstreetcn_lives(limit=limit)
