@@ -6,6 +6,7 @@ from datetime import datetime
 import pandas as pd
 
 from .akshare_common import _ak
+from ..utils.symbol import normalize_code_bare, normalize_code_with_prefix
 
 logger = logging.getLogger("tradex.akshare")
 
@@ -102,27 +103,6 @@ def _fetch_index_daily_from_push2his(sym: str, days: int) -> list:
     return out
 
 
-def _code6(code: str) -> str:
-    """提取 6 位纯代码（去掉 sh/sz/bj 前缀）。"""
-    c = str(code or "").strip().lower()
-    return c[2:] if c.startswith(("sh", "sz", "bj")) else c
-
-
-def _prefixed_code(code: str) -> str:
-    """补全为 sh/sz/bj 前缀形式（新浪等接口需要）。"""
-    c = str(code or "").strip().lower()
-    if c.startswith(("sh", "sz", "bj")):
-        return c
-    if len(c) == 6 and c.isdigit():
-        if c.startswith(("60", "68", "90", "11", "13")):
-            return "sh" + c
-        if c.startswith(("00", "30", "20")):
-            return "sz" + c
-        if c.startswith(("8", "43", "92")):
-            return "bj" + c
-    return c
-
-
 def fetch_company_info_cninfo(
     endpoint: str = "individual_info",
     symbol: str = "",
@@ -138,7 +118,7 @@ def fetch_company_info_cninfo(
         raise ValueError(
             f"cninfo 备源不支持 company_info endpoint={endpoint!r}（仅 individual_info）"
         )
-    sym = _code6(code or symbol)
+    sym = normalize_code_bare(code or symbol)
     if not sym:
         raise RuntimeError("stock code is required")
     return _ak().stock_profile_cninfo(symbol=sym)
@@ -160,7 +140,7 @@ def fetch_financial_stmt_sina(
             f"sina 备源不支持 financial_stmt endpoint={endpoint!r}"
             f"（支持: {list(_SINA_STMT_MAP)}）"
         )
-    sym = _prefixed_code(code or symbol)
+    sym = normalize_code_with_prefix(code or symbol)
     if not sym:
         raise RuntimeError("stock code is required")
     return _ak().stock_financial_report_sina(stock=sym, symbol=_SINA_STMT_MAP[endpoint])

@@ -253,9 +253,25 @@ class TestIndependentBackupSources:
         ("SZ000001", "000001"),
     ])
     def test_code_normalization_helpers(self, code, expected):
-        from tradex.data_sources.akshare_fetchers import _code6
+        from tradex.utils.symbol import normalize_code_bare
 
-        assert _code6(code) == expected
+        assert normalize_code_bare(code) == expected
+
+    @pytest.mark.parametrize("code,expected", [
+        # QI-ARCH-22（2026-11-30）：原 akshare_backup._prefixed_code 语义锁定，
+        # 收拢到 utils.symbol.normalize_code_with_prefix 后必须逐条等价
+        ("600000", "sh600000"), ("688981", "sh688981"), ("900901", "sh900901"),
+        ("110038", "sh110038"), ("113050", "sh113050"),
+        ("000001", "sz000001"), ("300750", "sz300750"), ("200002", "sz200002"),
+        ("830799", "bj830799"), ("430047", "bj430047"), ("920001", "bj920001"),
+        ("sh600000", "sh600000"),   # 已带前缀原样保留
+        ("SZ000001", "sz000001"),   # 大小写归一
+        ("123456", "123456"),       # 12x 不在补前缀规则，原样返回（保原语义）
+    ])
+    def test_normalize_code_with_prefix_parity(self, code, expected):
+        from tradex.utils.symbol import normalize_code_with_prefix
+
+        assert normalize_code_with_prefix(code) == expected
 
 
 # ============================================================

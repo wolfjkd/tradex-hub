@@ -29,6 +29,7 @@ from .akshare_common import (  # noqa: E402,F401 — 兼容 re-export
     _prev_quarter_end,
     _is_arrow_escape_invalid,
 )
+from ..utils.symbol import normalize_code_with_prefix  # QI-ARCH-22：补前缀单点公共家
 from .akshare_em import (  # noqa: E402,F401
     fetch_fund_hold_direct,
     fetch_dt_detail_em,
@@ -58,8 +59,6 @@ from .akshare_pools import (  # noqa: E402,F401
 from .akshare_backup import (  # noqa: E402,F401
     _fetch_sina_index_amount_today,
     _fetch_index_daily_from_push2his,
-    _code6,
-    _prefixed_code,
     fetch_company_info_cninfo,
     fetch_financial_stmt_sina,
     fetch_industry_data_ths,
@@ -925,7 +924,7 @@ def fetch_profit_forecast(symbol: str = "", **kwargs) -> dict:
         # QI-BUG-01 修复：原代码引用未定义名 prefix → NameError 被尾部 except
         # 吞成 valuation_note → 六字段静默失效 + 备源永不接管。
         # 语义：A 股代码补交易所前缀拼腾讯行情 URL（同 http_fetchers._tencent_quote_vals）。
-        quote_url = f"https://qt.gtimg.cn/q={_prefixed_code(code)}"
+        quote_url = f"https://qt.gtimg.cn/q={normalize_code_with_prefix(code)}"
         req = _ur.Request(quote_url)
         req.add_header("User-Agent", "Mozilla/5.0")
         quote_resp = _opener.open(req, timeout=5)
