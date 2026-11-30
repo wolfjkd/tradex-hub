@@ -65,6 +65,10 @@ class TestDeliveryDate:
         """2026-11-30（周一）→ 2026-12-18（12 月第三个周五）。"""
         assert svc.next_delivery_date(GOLD_DAY) == date(2026, 12, 18)
 
+    def test_before_third_friday_stays_same_month(self):
+        """11 月第三个周五 = 11/20；11/18 未到 → 当月（看板同名用例平移）。"""
+        assert svc.next_delivery_date(date(2026, 11, 18)) == date(2026, 11, 20)
+
     def test_on_delivery_day_returns_same_day(self):
         """交割日当天：>= 判定，不推到次月。"""
         assert svc.next_delivery_date(date(2026, 12, 18)) == date(2026, 12, 18)
@@ -72,6 +76,10 @@ class TestDeliveryDate:
     def test_cross_year(self):
         """2026-12-25 已过 12 月交割 → 2027-01-15（1 月第三个周五）。"""
         assert svc.next_delivery_date(date(2026, 12, 25)) == date(2027, 1, 15)
+
+    def test_delivery_day_is_friday(self):
+        """交割日必为周五（看板同名用例平移）。"""
+        assert svc.next_delivery_date(date(2026, 11, 26)).weekday() == 4
 
     def test_default_now_uses_cn_today(self, monkeypatch):
         monkeypatch.setattr(svc, "_now", lambda: datetime(2026, 11, 30, 15, 0, 0, tzinfo=CN))
@@ -83,6 +91,10 @@ class TestAnnualize:
         """IF：-0.77% ÷ 18 天 × 365 = -15.61%（样本四舍五入 -15.63）。"""
         assert svc.annualize(-0.77, GOLD_DAY) == pytest.approx(-15.6139, abs=1e-3)
 
+    def test_premium_positive(self):
+        """升水年化为正（看板同名用例平移）。"""
+        assert svc.annualize(0.3, GOLD_DAY) > 0
+
     def test_delivery_day_guards_division_by_zero(self):
         """交割日当天剩余 0 天 → 按 1 天算（防除零，边界）。"""
         assert svc.annualize(-0.77, date(2026, 12, 18)) == pytest.approx(-281.05, abs=1e-3)
@@ -93,6 +105,11 @@ class TestBasisOf:
         basis, pct = svc.basis_of(4082.6, 4114.32)
         assert basis == pytest.approx(-31.72, abs=1e-6)
         assert pct == pytest.approx(-31.72 / 4114.32 * 100, abs=1e-9)
+
+    def test_premium_positive(self):
+        """期货高于现货 → 基差与升贴水率同为正（看板同名用例平移）。"""
+        basis, pct = svc.basis_of(3900.0, 3894.59)
+        assert basis > 0 and pct > 0
 
     @pytest.mark.parametrize("fut,idx", [(4082.6, 0), (4082.6, -1.0), (0, 4114.32), (None, 4114.32)])
     def test_illegal_input_returns_zero_pair(self, fut, idx):
@@ -106,6 +123,10 @@ class TestAlignPairSeries:
         fut = [(930, 100.0), (931, 200.0), (932, 300.0)]
         idx = [(930, 50.0), (932, 0.0)]
         assert svc.align_pair_series(fut, idx) == [(930, 100.0)]
+
+    def test_drops_bad_spot(self):
+        """现货 ≤0 → 该键剔除（看板同名用例平移）。"""
+        assert svc.align_pair_series([(930, 100.0)], [(930, -1.0)]) == []
 
     def test_empty_sides(self):
         assert svc.align_pair_series([], [(930, 1.0)]) == []
@@ -443,3 +464,21 @@ def test_real_four_products_quote():
         quote = cffex.fetch_futures_quote(product["fut"])
         assert quote is not None, f"{product['fut']} 无报价"
         assert quote["price"] > 0
+
+
+@pytest.mark.network
+def test_real_mcp_end_to_end_self_consistent():
+    """真连端到端：经 MCP 工具取快照，四品种齐全且自洽（工单 129/131 落盘为可重复用例）。
+
+    自洽口径：基差 = 期货价 − 现货价；升贴水率 = 基差 ÷ 现货 × 100。
+    """
+    payload = json.loads(asyncio.run(tool_mod.get_index_futures_basis(view="snapshot")))
+    assert payload.get("error") is not True, payload
+    assert payload["count"] == 4, f"四品种不全：{payload}"
+    for row in payload["items"]:
+        assert row["fut_price"] > 0 and row["idx_price"] > 0
+        assert row["basis"] == pytest.approx(row["fut_price"] - row["idx_price"], abs=0.02)
+        assert row["basis_pct"] == pytest.approx(
+            row["basis"] / row["idx_price"] * 100, abs=0.01
+        )
+        assert row["days_to_expiry"] >= 0

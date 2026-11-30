@@ -38,8 +38,9 @@ PRODUCTS: list[dict[str, str]] = [
     {"id": "IC", "name": "中证500", "fut": "ICL0", "idx": "sh000905"},
     {"id": "IM", "name": "中证1000", "fut": "IML0", "idx": "sh000852"},
 ]
-# 中金所扩展市场号：看板自定常量（ExTdxClient 无 CFFEX_MARKET 属性），须随常量迁移
-CFFEX_MARKET = 47
+# 中金所扩展市场号：看板自定常量（ExTdxClient 无 CFFEX_MARKET 属性）。
+# 唯一真源在取数层 `cffex_fetchers`，此处按引用取用，禁止第二处硬编码
+CFFEX_MARKET = cffex_fetchers.CFFEX_MARKET
 
 
 def _now() -> datetime:

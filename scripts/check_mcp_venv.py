@@ -195,7 +195,7 @@ def main() -> int:
     ap.add_argument("--probe-http", nargs="?", const="http://127.0.0.1:8000", default=None,
                     metavar="BASE", help="追加网关探针（默认 http://127.0.0.1:8000）")
     ap.add_argument("--expect-tools", type=int, default=None,
-                    help="断言 /health 的 tools 数（如本机 lean profile=119；全量 194 由测试断言）")
+                    help="断言 /health 的 tools 数（如本机 lean profile=119；全量 195 由测试断言）")
     args = ap.parse_args()
 
     venv = args.venv.expanduser()

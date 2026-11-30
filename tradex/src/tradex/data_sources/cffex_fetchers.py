@@ -15,8 +15,11 @@
 - **失败即重建**：关闭旧连接再探活，坏连接状态不被下次复用
 
 本模块**不注册进 SmartRouter**：扩展行情是独立通道，SmartRouter 无对应
-数据源类型（注册门槛见 AGENTS.md 硬约定 11）；失败一律返回 `None`
-（缺品种语义），由上层按缺数渲染，不抛异常。
+数据源类型（注册门槛见 AGENTS.md 硬约定 11）。断源语义与硬约定 5 书面豁免
+（未注册进 SmartRouter 的直连 fetcher、断源返回诚实空态而非抛出）同型：
+`fetch_futures_quote` 取数失败返回 `None`，由上层按「缺品种」渲染（前端显示 --），
+不整单失败。此处不新增 `docs/EXEMPTIONS.md` 行——与既有豁免同一类情形，
+是否单独立行待老板裁决（FUTB-01 施工收尾已上报）。
 """
 
 from __future__ import annotations
@@ -28,6 +31,10 @@ from typing import Any
 
 logger = logging.getLogger("tradex.cffex")
 
+# 中金所扩展市场号：看板自定常量（ExTdxClient 无 CFFEX_MARKET 属性），
+# 唯一真源在此，service 层按引用取用，禁止第二处硬编码
+CFFEX_MARKET = 47
+
 # 扩展行情调用硬上限：单主机 + 关闭多主机故障转移
 EX_TIMEOUT_SEC = 3.0
 EX_PROBE_TIMEOUT_SEC = 1.0
@@ -35,10 +42,15 @@ EX_HOST_TTL_SEC = 300.0
 EX_DEAD_SEC = 10.0
 EX_MAX_ATTEMPTS = 2
 
-_host = ""  # 探活选中的单台主机
+
+class CffexUnavailable(RuntimeError):
+    """扩展行情不可用（探活无主机 / 建连失败）。"""
+
+
+_host = ""  # 探活选中的单台主机（主机选择备忘，非数据缓存）
 _host_until = 0.0
 _client: Any | None = None
-_dead_until = 0.0  # 连接判死窗口（monotonic）
+_dead_until = 0.0  # 连接判死窗口（monotonic）；熔断状态，非数据缓存
 # 可重入：call 持锁调用期间 _get_client / _pick_host 会再次抢锁
 _lock = threading.RLock()
 
@@ -78,7 +90,7 @@ def _build_client() -> Any:
 
     host = _pick_host()
     if not host:
-        raise TimeoutError("无可用扩展行情主机")
+        raise CffexUnavailable("无可用扩展行情主机")
     client = ExTdxClient(
         host=host,
         hosts=[host],
@@ -140,12 +152,12 @@ def call(fn: Any) -> Any | None:
     return None
 
 
-def fetch_futures_quote(code: str, market: int = 47) -> dict[str, float] | None:
+def fetch_futures_quote(code: str, market: int = CFFEX_MARKET) -> dict[str, float] | None:
     """单合约实时报价。
 
     Args:
         code: 合约代码，如 `IFL0`（主力连续）/ `IF2612`（具体月份）
-        market: 扩展市场号，默认 47 = 中金所（看板自定常量，ExTdxClient 无此属性）
+        market: 扩展市场号，默认 `CFFEX_MARKET`（中金所）
 
     Returns:
         `{"price", "prev_close", "oi"}`；无报价或取数失败 → `None`
