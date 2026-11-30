@@ -240,19 +240,11 @@ def _log_slow_query(method: str, path: str, duration_s: float) -> None:
 
 
 def update_cache_metrics() -> None:
-    """从 cache.stats 同步 hits/misses 到 Prometheus Counter。
+    """兼容壳（保留公开名）：实际同步由 update_cache_metrics_from_snapshot 承担。
 
-    cache.stats 是 dict 快照（非单调累加），故这里用差值递增。
-    简化实现：仅在 `/metrics` 被抓取时调用，每次重置内部基线。
+    Counter 只支持 inc（增量），而 cache.stats 是累计快照，原差值方案已废弃；
+    现统一在 /metrics 抓取时用 Gauge._value.set 反映实时累计值。
     """
-    try:
-        from tradex.utils.cache import cache
-        stats = cache.stats
-        # cache.stats 是累计计数器（非速率），直接 inc 整数值
-        # 但 prometheus Counter 只支持 inc（增量），所以记录当前值到 Gauge 而非 Counter
-        # 改用 Gauge 反映实时累计值更直观
-    except Exception as e:
-        logger.debug("更新缓存指标失败: %s", e)
 
 
 def update_uptime() -> None:

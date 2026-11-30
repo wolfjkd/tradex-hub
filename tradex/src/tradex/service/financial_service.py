@@ -22,7 +22,6 @@ from ..utils.formatter import (
     BALANCE_SHEET_COLS,
     CASHFLOW_STATEMENT_COLS,
     INCOME_STATEMENT_COLS,
-    df_to_json,
     df_to_records,
     slim_df,
     slim_financial_df,

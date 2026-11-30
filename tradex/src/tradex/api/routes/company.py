@@ -15,9 +15,7 @@ from fastapi import APIRouter, Query
 from ._helpers import serve_envelope, validate_symbol
 
 from ...api.schemas import (
-    ERR_DATA_SOURCE_UNREACHABLE,
     Envelope,
-    envelope_ok,
 )
 from ...service import company_service
 

@@ -7,10 +7,8 @@
 
 from __future__ import annotations
 
-import json as _json
 import logging
 from datetime import datetime
-from typing import Optional
 
 import akshare as ak
 import pandas as pd

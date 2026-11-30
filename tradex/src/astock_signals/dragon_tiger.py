@@ -11,11 +11,9 @@ TradingAgents-astock 移植模块。V0.1。
 
 from __future__ import annotations
 
-import json as _json
 import logging
 from datetime import datetime, timedelta
 
-import pandas as pd
 
 from .anti_ban_client import em_datacenter
 

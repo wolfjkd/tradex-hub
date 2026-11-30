@@ -37,8 +37,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from starlette.applications import Starlette
-from starlette.routing import Mount, Route
+from starlette.routing import Route
 
 # 阶段一工单 01：REST 层骨架
 from tradex.api import routes as rest_routes
@@ -219,7 +218,6 @@ def _register_exception_handlers(app: FastAPI) -> None:
     2) Response 包裹中间件：捕获未匹配路由的 404、以及任何非 200 响应，
        对 /api/* 路径统一转成 {code,data,msg} 包裹格式
     """
-    from fastapi.responses import Response as FastAPIResponse
 
     @app.exception_handler(HTTPException)
     async def _http_exc_handler(request: Request, exc: HTTPException) -> JSONResponse:

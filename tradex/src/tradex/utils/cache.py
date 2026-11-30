@@ -18,7 +18,6 @@ Thread-safe with threading.Lock and configurable max_size LRU eviction.
 import hashlib
 import json
 import logging
-import os
 import time
 import threading
 from pathlib import Path

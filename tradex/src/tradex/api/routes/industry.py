@@ -12,14 +12,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 from ._helpers import serve_envelope
 
 from ...api.schemas import (
-    ERR_BAD_REQUEST,
-    ERR_DATA_SOURCE_UNREACHABLE,
     Envelope,
-    envelope_ok,
 )
 from ...service import industry_service
 

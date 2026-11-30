@@ -26,7 +26,6 @@ Host 校验 (v3.3.12+)：
 """
 
 import argparse
-import sys
 
 
 def _start_ws_server(config):
@@ -34,7 +33,6 @@ def _start_ws_server(config):
 
     启动失败不阻止 MCP server 启动（try/except 包裹）。
     """
-    import os
     import asyncio
     import threading
     import logging

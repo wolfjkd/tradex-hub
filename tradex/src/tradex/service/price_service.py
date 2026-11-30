@@ -16,7 +16,7 @@ MCP 工具和 REST 路由各自薄包装，共享同一份代码（契约一致�
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
@@ -24,7 +24,7 @@ import pandas as pd
 from ..data_sources import get_router
 from ..data_sources._column_adapter import MINUTE_EN, rename_present
 from ..utils.cache import TTL_DAILY, TTL_REALTIME, cache
-from ..utils.formatter import df_to_json, df_to_records, dict_to_json, find_code_col, slim_df
+from ..utils.formatter import df_to_records, find_code_col, slim_df
 from ..utils.symbol import (
     format_with_exchange,
     is_global_code,

@@ -19,7 +19,7 @@ import pandas as pd
 
 from ..data_sources import get_router
 from ..utils.cache import TTL_DAILY, TTL_REALTIME, cache
-from ..utils.formatter import df_to_json, df_to_records, slim_df
+from ..utils.formatter import df_to_records, slim_df
 from ..utils.symbol import normalize_symbol
 
 logger = logging.getLogger(__name__)

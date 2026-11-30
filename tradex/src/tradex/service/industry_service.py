@@ -15,7 +15,7 @@ import pandas as pd
 from ..data_sources import get_router
 from ..data_sources._column_adapter import SECTOR_SINA_COLS
 from ..utils.cache import TTL_DAILY, cache
-from ..utils.formatter import df_to_json, df_to_records, slim_df
+from ..utils.formatter import df_to_records, slim_df
 
 logger = logging.getLogger(__name__)
 _router = get_router()

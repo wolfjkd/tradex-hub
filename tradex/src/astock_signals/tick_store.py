@@ -21,8 +21,6 @@ import sqlite3
 import logging
 import threading
 from datetime import datetime
-from pathlib import Path
-from typing import Optional
 
 import pandas as pd
 

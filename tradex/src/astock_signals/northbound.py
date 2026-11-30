@@ -11,7 +11,6 @@ TradingAgents-astock 移植模块。V0.1。
 from __future__ import annotations
 
 import csv
-import json as _json
 import os
 import logging
 from datetime import datetime

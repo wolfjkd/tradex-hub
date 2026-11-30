@@ -60,7 +60,7 @@ def _write_file_log(record: dict[str, Any]) -> None:
 def _write_sqlite_log(record: dict[str, Any]) -> None:
     """把记录写入 SQLite access_log 表。失败静默（依赖 write_service 的 schema）。"""
     try:
-        from tradex.service.write_service import _get_db_path, init_schema
+        from tradex.service.write_service import _get_db_path
         # 确保 access_log 表存在
         _ensure_access_log_schema()
         import sqlite3

@@ -15,11 +15,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import pandas as pd
 
 from ..data_sources import get_router
 from ..utils.cache import TTL_COMPANY, cache
-from ..utils.formatter import df_to_json, df_to_records, dict_to_json, find_code_col, slim_df
+from ..utils.formatter import df_to_records, find_code_col, slim_df
 
 logger = logging.getLogger(__name__)
 _router = get_router()

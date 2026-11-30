@@ -7,10 +7,8 @@ ETF 数据模块 — 基于 AKShare 现成接口。
 
 from __future__ import annotations
 
-import json as _json
 import logging
 from datetime import datetime, timedelta
-from typing import Optional
 
 import akshare as ak
 import pandas as pd

@@ -19,9 +19,7 @@ from ._helpers import serve_envelope, validate_symbol
 
 from ...api.schemas import (
     ERR_BAD_REQUEST,
-    ERR_DATA_SOURCE_UNREACHABLE,
     Envelope,
-    envelope_ok,
 )
 from ...service import price_service
 

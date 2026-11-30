@@ -23,7 +23,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from ..shortline import compute
-from ..shortline.compute import PoolSnapshot
 
 logger = logging.getLogger(__name__)
 

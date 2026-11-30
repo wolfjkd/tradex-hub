@@ -22,7 +22,7 @@ from ..data_sources import get_router
 from ..shortline import compute
 from ..shortline.compute import PoolSnapshot
 from ..shortline.meta import cache_key, get_endpoint, resolve_cache
-from ..utils.cache import TTL_DAILY, cache
+from ..utils.cache import cache
 
 logger = logging.getLogger(__name__)
 

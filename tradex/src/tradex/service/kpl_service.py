@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import pandas as pd
 
 from ..data_sources import get_router, register_all_sources
 

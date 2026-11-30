@@ -24,9 +24,7 @@ from ._helpers import serve_envelope
 
 from ...api.schemas import (
     ERR_BAD_REQUEST,
-    ERR_DATA_SOURCE_UNREACHABLE,
     Envelope,
-    envelope_ok,
 )
 from ...service import market_service
 
