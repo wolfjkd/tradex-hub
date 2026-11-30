@@ -1,4 +1,4 @@
-"""期指升贴水服务层（FUTBASIS 下沉，2026-11-30；本票只做快照视图）。
+"""期指升贴水服务层（FUTBASIS 下沉，2026-11-30；本票补 trend / chain 视图）。
 
 口径与字段形态与 TradeX 看板 `tradex_app/modules/futures_basis.py`（下沉前唯一
 实现）**逐字等价**：
@@ -9,12 +9,19 @@
   最近交割月近似）
 - 颜色由前端定（升水红 / 贴水绿），后端只出数值
 
+视图（同一工具 `get_index_futures_basis` 的 view 参数）：
+- `snapshot`：四品种当前快照（FUTB-01）
+- `trend`：多日日终基差率序列 + 四品种当前分位/年化（FUTB-02）
+- `chain`：单品种全挂牌合约明细 + 历史分位（FUTB-02）
+- `intraday`：分时（FUTB-04）
+
 分层：本模块不直接碰网络——期货走 `cffex_fetchers`（7727 扩展协议，独立
 单例），现货走 `eltdx_fetchers`（7709 标准协议，已在 SmartRouter 注册）。
 依赖方向只能是 `tradex → tradex-hub`，本模块不得 import `tradex_app`。
 
-本票（FUTB-01）为同步取数：首次调用会等上游（快照允许）。「过期先返旧值 +
-后台单飞刷新 + 三档 TTL」由 FUTB-03 落在 cache 层原语上，不在本模块手写缓存。
+本批（FUTB-01/02）为同步取数：每次调用直取上游。「过期先返旧值 + 后台单飞
+刷新 + 三档 TTL」由 FUTB-03 落在 cache 层原语上，**本模块不手写缓存**——
+看板 `_cached` / `_cached_or_warm` 的当日缓存语义在此由 FUTB-03 统一接管。
 """
 
 from __future__ import annotations
@@ -222,6 +229,235 @@ def build_snapshot() -> dict[str, Any]:
 def snapshot() -> dict[str, Any]:
     """四品种升贴水快照（IF/IH/IC/IM 期货价、现货价、基差、升贴水率、年化、剩余天数）。
 
-    本票（FUTB-01）同步取数；缓存与后台刷新语义由 FUTB-03 落地。
+    本批（FUTB-01）同步取数；缓存与后台刷新语义由 FUTB-03 落地。
     """
     return build_snapshot()
+
+
+# ── 多日趋势（日 K 对齐 → 日终基差率序列）────────────────────────
+
+def _fut_daily_points(days: int) -> dict[str, list[tuple[int, float]]]:
+    """四品种期货日 K 点（7727 扩展协议，串行；单品种失败缺线）。"""
+    out: dict[str, list[tuple[int, float]]] = {}
+    for p in PRODUCTS:
+        try:
+            out[p["id"]] = cffex_fetchers.fetch_futures_daily_points(p["fut"], days + 10)
+        except Exception as e:  # noqa: BLE001 - 单品种失败缺线，其余品种照常
+            logger.warning("多日期货失败 %s: %s", p["id"], e)
+    return out
+
+
+def _idx_daily_points(days: int) -> dict[str, list[tuple[int, float]]]:
+    """四现货指数日 K 点（7709 标准协议，串行；单品种失败缺线）。"""
+    from ..data_sources.eltdx_fetchers import fetch_historical_kline
+
+    out: dict[str, list[tuple[int, float]]] = {}
+    for p in PRODUCTS:
+        try:
+            idx_df = fetch_historical_kline(p["idx"], period="day", count=days + 10)
+            pts: list[tuple[int, float]] = []
+            if idx_df is not None and hasattr(idx_df, "columns"):
+                for _, row in idx_df.iterrows():
+                    d_raw = str(row.get("日期", row.get("date", "")))
+                    key = int("".join(ch for ch in d_raw if ch.isdigit())[:8] or 0)
+                    close = float(row.get("收盘", row.get("close", 0)) or 0)
+                    if key and close > 0:
+                        pts.append((key, close))
+            out[p["id"]] = pts
+        except Exception as e:  # noqa: BLE001 - 单品种失败缺线
+            logger.warning("多日现货失败 %s: %s", p["idx"], e)
+    return out
+
+
+def build_trend(days: int) -> dict[str, Any]:
+    """多日日终基差率构建：期货/现货两组并行取数 → 按日键对齐 → 取最近 days 点。
+
+    返回 `days` / `series` / `cached_at` 与看板 `trend()` 逐字同形；
+    `products[]` 为本层补充的当前值摘要（年化与当前分位只对**最新一点**成立——
+    历史点年化需对应交易日的 dte，看板未定义该口径，不擅自发明）。
+    """
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="futures-trend") as pool:
+        f_fut = pool.submit(_fut_daily_points, days)
+        f_idx = pool.submit(_idx_daily_points, days)
+        fut = f_fut.result()
+        idx = f_idx.result()
+    aligned: dict[str, list[tuple[int, float]]] = {}
+    for p in PRODUCTS:
+        aligned[p["id"]] = align_pair_series(fut.get(p["id"], []), idx.get(p["id"], []))[-days:]
+    per_id = {pid: dict(points) for pid, points in aligned.items()}
+    keys = sorted(set().union(*(s.keys() for s in per_id.values()))) if per_id else []
+    series = [
+        {"t": k, **{pid: round(per_id[pid][k], 4) for pid in per_id if k in per_id[pid]}}
+        for k in keys
+    ]
+    today = _today()
+    products: list[dict[str, Any]] = []
+    for p in PRODUCTS:
+        values = [v for _, v in aligned[p["id"]]]
+        latest = values[-1] if values else None
+        products.append({
+            "id": p["id"],
+            "name": p["name"],
+            "basis_pct": round(latest, 4) if latest is not None else None,
+            "annual": round(annualize(latest, today), 3) if latest is not None else None,
+            "rank": round(percentile_rank(values, latest), 1) if latest is not None else None,
+            "n": len(values),
+        })
+    return {
+        "days": days,
+        "series": series,
+        "products": products,
+        "cached_at": _now().strftime("%H:%M:%S"),
+    }
+
+
+def trend(days: int = 20) -> dict[str, Any]:
+    """多日日终基差率（days ∈ {20, 60}，其余按 20——看板同款归一化）。
+
+    本批（FUTB-02）同步取数；缓存与后台刷新语义由 FUTB-03 落地。
+    """
+    days = 60 if days == 60 else 20
+    return build_trend(days)
+
+
+# ── 全合约链（全挂牌合约 + 历史分位 + 状态/操作标签）───────────────
+
+def _gen_month_codes(now: date | None = None) -> list[int]:
+    """未来 13 个月份码（YYMM int）：中金所挂牌规律 = 当月/次月/季月，覆盖全部挂牌。"""
+    d = now or _today()
+    codes: list[int] = []
+    for off in range(0, 13):
+        m = d.month + off
+        y = d.year + (m - 1) // 12
+        m = (m - 1) % 12 + 1
+        codes.append(y % 100 * 100 + m)
+    return codes
+
+
+def _listed_contracts(prefix: str) -> list[str]:
+    """逐个报价探测挂牌合约（月份码生成 → 有价即挂牌）。
+
+    看板在此挂了一层「结果当日缓存」省掉 13 次重复探测；hub 硬约定 7 禁手写
+    缓存，本批先同步直取（耗时由 FUTB-03 的缓存层统一收敛）。
+    """
+    out: list[str] = []
+    for code_int in _gen_month_codes():
+        code = f"{prefix}{code_int:04d}"
+        quote = cffex_fetchers.fetch_futures_quote(code)
+        if quote is not None:
+            out.append(code)
+    return out
+
+
+def _delivery_date_of(yymm: int) -> date:
+    """合约月份（YYMM int）→ 交割日（该月第三个周五）。"""
+    y, m = 2000 + yymm // 100, yymm % 100
+    return next_delivery_date(date(y, m, 1))
+
+
+def _history_basis_pct(fut: str, idx: str) -> tuple[list[float], int]:
+    """合约上市以来日终基差率序列（合约日 K × 现货日 K 对齐）+ 序列长度。
+
+    看板在此挂了「当日缓存」；本批同步直取（单次调用内每个合约只算一次，
+    无重复拉取），跨请求缓存交 FUTB-03。
+    """
+    from ..data_sources.eltdx_fetchers import fetch_historical_kline
+
+    fut_pts: list[tuple[int, float]] = cffex_fetchers.fetch_futures_daily_points(fut, 260)
+    idx_df = fetch_historical_kline(idx, period="day", count=260)
+    idx_pts: list[tuple[int, float]] = []
+    if idx_df is not None and hasattr(idx_df, "columns"):
+        for _, row in idx_df.iterrows():
+            d_raw = str(row.get("日期", row.get("date", "")))
+            key = int("".join(ch for ch in d_raw if ch.isdigit())[:8] or 0)
+            close = float(row.get("收盘", row.get("close", 0)) or 0)
+            if key and close > 0:
+                idx_pts.append((key, close))
+    series = align_pair_series(fut_pts, idx_pts)
+    return [v for _, v in series], len(series)
+
+
+def _pctl(values: list[float], p: float) -> float | None:
+    """序列 P 分位（线性插值）；空序列 None。"""
+    if not values:
+        return None
+    s = sorted(values)
+    k = (len(s) - 1) * p / 100
+    lo_i, hi_i = int(k), min(int(k) + 1, len(s) - 1)
+    return s[lo_i] + (s[hi_i] - s[lo_i]) * (k - lo_i)
+
+
+def chain_detail(product_id: str, now: date | None = None) -> dict[str, Any]:
+    """单品种全挂牌合约明细：合约/类型/到期/剩余/期货/涨跌%/基差/基差率/年化/
+    历史分位/状态/操作 + 分位汇总行。
+
+    历史分位口径 V1 = 合约自身上市以来日终基差率分位（看板同款）。
+    未知品种返回 `{"ok": False, "reason": ...}`——这是看板 REST 的既有契约
+    （端点原样返回，不改 500），故服务层保留而不抛 ValueError。
+
+    本批（FUTB-02）同步取数：13 次挂牌探测 + 每合约 260 根日 K，耗时由
+    FUTB-03 缓存层收敛。
+    """
+    prod = next((p for p in PRODUCTS if p["id"] == product_id), None)
+    if prod is None:
+        return {"ok": False, "reason": f"未知品种 {product_id}"}
+    today = now or _today()
+
+    from ..data_sources.eltdx_fetchers import fetch_realtime_quote
+
+    codes = _listed_contracts(prod["id"])  # IFL0 → id 即前缀（IF）
+    idx_price: float | None = None
+    try:
+        df = fetch_realtime_quote(prod["idx"])
+        if df is not None and not df.empty:
+            idx_price = float(df.iloc[0].get("最新价") or 0) or None
+    except Exception as e:  # noqa: BLE001 - 现货失败 → 基差整列 None，行仍在
+        logger.warning("现货指数失败 %s: %s", prod["idx"], e)
+
+    rows: list[dict[str, Any]] = []
+    pct_series_all: list[float] = []
+    for code in codes:
+        yymm = int(code[len(prod["id"]):])
+        expiry = _delivery_date_of(yymm)
+        dte = (expiry - today).days
+        quote = cffex_fetchers.fetch_futures_quote(code)
+        if quote is None:
+            continue
+        f_price = quote["price"]
+        prev_close = quote["prev_close"]
+        fut_chg_pct = ((f_price - prev_close) / prev_close * 100) if prev_close else None
+        basis, pct = basis_of(f_price, idx_price or 0) if idx_price else (None, None)
+        values, n_hist = _history_basis_pct(code, prod["idx"])
+        rank = percentile_rank(values, pct) if pct is not None else None
+        pct_series_all.extend(values)
+        months_ahead = (expiry.year - today.year) * 12 + expiry.month - today.month
+        rows.append({
+            "code": code,
+            "type": contract_type_of(months_ahead, expiry),
+            "expiry": expiry.strftime("%m-%d"),
+            "dte": dte,
+            "fut_price": round(f_price, 1),
+            "fut_chg_pct": round(fut_chg_pct, 3) if fut_chg_pct is not None else None,
+            "basis": round(basis, 1) if basis is not None else None,
+            "basis_pct": round(pct, 4) if pct is not None else None,
+            "annual": round(pct / max(dte, 1) * 365, 3) if pct is not None else None,
+            "hist_n": n_hist,
+            "rank": round(rank, 1) if rank is not None else None,
+            "status": status_label(pct) if pct is not None else None,
+            "action": action_label(pct) if pct is not None else None,
+        })
+    rows.sort(key=lambda r: r["dte"])
+    return {
+        "ok": True,
+        "id": prod["id"],
+        "name": prod["name"],
+        "idx_price": idx_price,
+        "rows": rows,
+        "percentiles": {
+            "n": len(pct_series_all),
+            "p10": _pctl(pct_series_all, 10), "p25": _pctl(pct_series_all, 25),
+            "p50": _pctl(pct_series_all, 50), "p75": _pctl(pct_series_all, 75),
+            "p90": _pctl(pct_series_all, 90),
+        },
+        "cached_at": _now().strftime("%H:%M:%S"),
+    }

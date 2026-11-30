@@ -42,6 +42,9 @@ EX_HOST_TTL_SEC = 300.0
 EX_DEAD_SEC = 10.0
 EX_MAX_ATTEMPTS = 2
 
+# 日 K 周期码（协议值，看板原样：4 = 日线）
+BAR_PERIOD_DAY = 4
+
 
 class CffexUnavailable(RuntimeError):
     """扩展行情不可用（探活无主机 / 建连失败）。"""
@@ -171,3 +174,71 @@ def fetch_futures_quote(code: str, market: int = CFFEX_MARKET) -> dict[str, floa
         "prev_close": float(getattr(quote, "pre_close", 0) or 0.0),
         "oi": float(getattr(quote, "kaicang", 0) or 0),
     }
+
+
+def _as_list(result: Any) -> list:
+    """扩展行情返回统一解包：部分接口回裸 list，部分回 `.data` 容器。
+
+    看板实测（2026-11-26）：分钟线与日 K 均回裸 list；容器形态保留兼容，
+    形态不合（None / 非 list 的 data）一律折叠为空列表——缺数语义。
+    """
+    if result is None:
+        return []
+    if isinstance(result, list):
+        return result
+    data = getattr(result, "data", None)
+    return data if isinstance(data, list) else []
+
+
+def fetch_futures_daily_points(code: str, count: int, market: int = CFFEX_MARKET) -> list[tuple[int, float]]:
+    """单合约最近 `count` 根日 K，输出 `[(YYYYMMDD int, 收盘价)]`。
+
+    `ExInstrumentBar` 是**平铺字段**（`year/month/day/close`，无 datetime 对象，
+    实测 2026-11-26）——不得按 datetime 解码。key 缺失或收盘 ≤0 的坏 bar 剔除。
+
+    Args:
+        code: 合约代码（主力连续或具体月份）
+        count: 请求根数（上游按时间序返回，升序）
+        market: 扩展市场号
+
+    Returns:
+        点位列表；取数失败 → `[]`（缺数语义，不抛、不整单失败）
+    """
+    bars = _as_list(call(lambda c: c.get_instrument_bars(BAR_PERIOD_DAY, market, code, count=count)))
+    points: list[tuple[int, float]] = []
+    for bar in bars:
+        key = (
+            int(getattr(bar, "year", 0) or 0) * 10000
+            + int(getattr(bar, "month", 0) or 0) * 100
+            + int(getattr(bar, "day", 0) or 0)
+        )
+        close = float(getattr(bar, "close", 0) or 0)
+        if key and close > 0:
+            points.append((key, close))
+    return points
+
+
+def fetch_futures_minute_points(
+    code: str, day: str | int, market: int = CFFEX_MARKET
+) -> list[tuple[int, float]]:
+    """单合约某交易日的分钟点，输出 `[(HHMM int, 价格)]`。
+
+    协议日键为 `YYYYMMDD` int，字符串入参在此转换（调用方传 `YYYYMMDD` 字符串
+    或 int 均可）。无价（0 / 缺失）的分钟剔除。
+
+    Args:
+        code: 合约代码
+        day: 交易日 `YYYYMMDD`（str 或 int）
+        market: 扩展市场号
+
+    Returns:
+        点位列表；取数失败 → `[]`（缺数语义）
+    """
+    bars = _as_list(call(lambda c: c.get_history_minute_time_data(market, code, int(day))))
+    points: list[tuple[int, float]] = []
+    for bar in bars:
+        price = getattr(bar, "price", None)
+        if not price:
+            continue
+        points.append((int(getattr(bar, "hour", 0) or 0) * 100 + int(getattr(bar, "minute", 0) or 0), float(price)))
+    return points

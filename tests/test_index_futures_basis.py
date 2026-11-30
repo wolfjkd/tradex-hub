@@ -439,9 +439,9 @@ class TestMcpTool:
 
     def test_unsupported_view_is_value_error(self):
         """未实现视图 → ValueError 语义（不静默返回空快照）。"""
-        payload = json.loads(asyncio.run(tool_mod.get_index_futures_basis(view="trend")))
+        payload = json.loads(asyncio.run(tool_mod.get_index_futures_basis(view="bogus")))
         assert payload["error"] is True
-        assert "trend" in payload["message"]
+        assert "bogus" in payload["message"]
 
     def test_service_failure_surfaces_as_error(self, monkeypatch):
         def _boom() -> dict:
