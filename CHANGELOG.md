@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ---
 
-## [Unreleased]
+## [3.10.0] - 2026-11-30（OFFSRC-00 境外官方源全量 + 月度金融日历 + 文档工具链）
 
 ### Added（OFFSRC-00 P01：境外官方公告统一框架 + Fed RSS 打样）
 - **新数据类型 `official_disclosure`**（聚合分发模式，与 industry_news「1 类型 12 赛道」同构）：统一字段模型 10 列（source_name/doc_type/publish_time UTC/effective_time/title/summary/url/securities/source_grade/raw_json），`data_sources/official_disclosure_fetchers.py` 纯标准库实现（urllib + xml.etree 零新依赖）；加新源只在 `OFFICIAL_SOURCES` 登记表加行，`_SOURCE_TABLE` 零扰动
@@ -27,16 +27,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **extra_params 通用透传**（7ceffe2）：service/MCP/REST 加 JSON 对象参数（hkex 的 title/日期区间走此通道），暴露层参数面收敛
 - TradeX 侧 P06/P07（独立仓）：`/api/calendar/official_disclosures` + `/api/calendar/msci_review` 两端点 + 境外官方公告统一卡 + MSCI 专用卡（交易日口径倒计时 ≤5 日高亮 / 今日收盘被动调仓 / 已生效三态 + 近 4 期历史 Tab）
 
+### Added（月度金融日历后端管线 M1–M4，2026-11-30）
+- **`/news/macro-calendar` + `/news/financial-calendar`**（e895df8）：宏观日历 / 财报日历 2 REST 端点；华尔街见闻死域名迁移 `api-one-wscn.awtmt.com`，importance 四级
+- **`/event/restricted-release(-detail)`**（ef4b4b1）：限售解禁 2 REST 端点（akshare）；新增数据类型 `restricted_release_summary` / `restricted_release_detail`（各 1 注册）
+- **7×24 快讯同源断链修复**（320c160）：`fetch_wallstreetcn_lives` 死域名 → `api-one-wscn.awtmt.com/apiv1/content/lives`
+- 批次计数：类型 116→118 / 注册 161→163 / REST 85→89（README badge/正文 + 4 处测试断言同步，03afd8e）
+
+### Added（境外源体验与韧性）
+- **Fed 公告中文类别前缀**（2026-11-28 老板「全英文看不懂」）：summary 前缀 10 类规则标签（货币政策/议息、执法行动、监管政策、消费信贷…），title 保留英文原文
+- **MSCI 单次自动重试**：app2 静态域偶发 SSL/超时抖动，`_fetch_msci` 失败自动重试 1 次（P00 SSL 握手超时先例）
+
+### Fixed（文档工具链）
+- **`generate_tool_docs.py` 兼容引用注册形态**（b9f9f7b，QI-DOC-28）：识别 `@mcp.tool()` 装饰器 + `mcp.tool()(fn)` 引用 + `for _fn` 批量，MCP_TOOLS 重生成 **194/194**（修前 36），删除手工同步注记
+- **BEA fetcher 参数修正**（7107c83）：NIPA 不支持 `LASTn` 关键字（改年度期次排序），修「Key 配好却取不到数」
+
 ### Changed（OFFSRC-00 后续批次计数与测试演进）
-- 测试 1486 → **1511**（净增 25，P10 全量门实跑口径：1511P / 0F / 5 skipped / 36 deselected，86s）
+- 测试 1486 → 1511（OFFSRC 批次净增 25）→ **1553**（本版收口：月度日历批次 + 文档工具链护栏，1553P / 0F / 5 skipped / 36 deselected）
 - 测试基座新增 `_stub_route(default=)` 语义（未知源默认成功/全失败可控）
 
 
 - 类型 115→116 / 注册 160→161（test_v3315）/ REST 83→85（test_rest_count）/ MCP 工具 192→194（test_server + test_dashboard_mcp）/ GROUPS 26→27 组（visibility_catalog 新组「境外官方公告」）/ lean enabled 116→118
 - README 六处计数 + badge 全量对齐（`check_readme_counts.py` [OK]）
 
-### ⚠️ 预先存在坏账（本批发现，未修，待立工单）
-- `scripts/generate_tool_docs.py` AST 扫描只识别装饰器形态（`@mcp.tool()`），对 QI-ARCH-02 引用注册形态（`mcp.tool()(_fn)`）全量失效——实跑仅能扫出 36/194。docs/MCP_TOOLS.md 本次手工同步新条目（文件头已注记）；生成器修复需另立工单（AST 需兼容引用注册形态或改读注册表衍生）
+### 验证（本版收口）
+- `scripts/run_gate.py`：**1553 passed / 0 failed / 5 skipped / 36 deselected**（v3.9.6 基线 1463P，净增 90）
+- `scripts/generate_tool_docs.py --check`：194/194 一致；`tests/test_guard_checks.py::test_mcp_tools_doc` 已挂门（MCP_TOOLS 与源码漂移即门红）
+
+### 已知边界（老板 2026-11-30 裁决）
+- FTSE 免费门户**不注册**：P04 只做公告 + 日期，逐只名单不做（不以二手冒充一手）
+- BLS Key **放弃**：注册流程繁琐、投入产出比低；代码保留静默降级，不配 Key
+- 恒生指数 SPA 无公开端点、MSCI ST-China 子集不解析：均留 TODO（R6 投入产出裁定）
 
 ---
 
