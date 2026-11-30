@@ -2162,7 +2162,7 @@ ws = [
 
 [package.metadata]
 requires-dist = [
-    { name = "akshare", specifier = ">=1.20.21" },
+    { name = "akshare", specifier = ">=1.20.21,<1.20.41" },
     { name = "curl-cffi", specifier = ">=0.17.0" },
     { name = "eltdx", specifier = ">=3.3.7" },
     { name = "fastapi", marker = "extra == 'http'", specifier = ">=0.110.0" },

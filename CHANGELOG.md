@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 ## [Unreleased]
 
 ### Changed（DEP-ELTDX-337 eltdx 升级，2026-11-30）
+- **akshare 依赖声明补上限 `<1.20.41`**（安装版本仍冻结 1.20.21，升级 akshare 另案）：2026-11-30 审计发现 1.20.41-46 集中改名 273 个接口、21 个命中本项目调用面（`stock_zh_index_daily_tx`→`index_zh_daily_tx` 且 amount 语义从成交量(手)改成交额(元)，`stock_zh_a_hist_tx` 深市 volume 手改股）——原声明 `>=1.20.21` 无上限，新环境 `pip install` 会拉到 1.20.7x 当场炸 21 处；补窗口上限封死该路径
 - **eltdx 3.3.2→3.3.7**（依赖下界提升，对外部用户属破坏性变更 → MINOR 3.11.0，老板 2026-11-30 裁决）：双环境落地（dev `tradex/.venv` + WorkBuddy 网关 venv，`pip install eltdx==3.3.7` 精确版本）；33 调用路径静态审计 32 存在且签名逐字一致（`transport.push_snapshot` 两版同缺，既存缺陷）；三链路真实回归 13/13（郑州节点 / 逐笔 / 竞价 176 点与审计基线一致）；3.3.7 两修复命中复验通过（`minutes.history` 指定日期不串日 / F10 名称乱码消除）；全量门零漂移（1567 passed / 5 skipped / 36 deselected 与升级前逐字一致）；akshare 冻结 1.20.21 不变（eltdx 运行时零依赖，结构上无连带升级）。tag/Release 未执行，待老板授权
 
 ### Changed（质量卫生批 #63 / #64，2026-11-30）
