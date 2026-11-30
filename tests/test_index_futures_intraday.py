@@ -50,15 +50,14 @@ FROZEN = datetime(2026, 11, 30, 15, 0, 5, tzinfo=CN)
 @pytest.fixture(autouse=True)
 def _clear_intraday_day_cache():
     """intraday 的键含交易日，根 conftest 的 `_clear_index_futures_cache`
-    按**真实**当日清键；本文件把行情时钟冻结在 `DAY`，故按日键补清一刀。
-
-    （按日扩展，不是手抄通用夹具：通用清理仍由根 conftest 单点负责。）
+    按**真实**当日清键；本文件把行情时钟冻结在 `DAY`，故按日键补清一刀
+    （走 `clear_cache(day=DAY)` 公共入口，不手写 invalidate 样板）。
     """
     stale_cache.wait_idle(2.0)
-    stale_cache.invalidate(svc.cache_key("intraday", day=DAY))
+    svc.clear_cache(DAY)
     yield
     stale_cache.wait_idle(2.0)
-    stale_cache.invalidate(svc.cache_key("intraday", day=DAY))
+    svc.clear_cache(DAY)
 
 
 def _patch_minutes(
@@ -89,13 +88,6 @@ def _patch_minutes(
         return pd.DataFrame([{"时间": t, "价格": p} for t, p in rows])
 
     monkeypatch.setattr(eltdx_fetchers, "fetch_minute_history", _minute_history)
-
-
-def _ttl_left(key: str) -> float:
-    """条目剩余 TTL（直读内存层元数据）：三档档位本身是验收项。"""
-    with cache._memory._lock:
-        _value, expires_at = cache._memory._store[key]
-    return expires_at - time.time()
 
 
 def _seed_stale_intraday() -> dict:
@@ -242,11 +234,11 @@ class TestNonTradingSession:
         assert out["day"] == DAY
         assert "error" not in out
 
-    def test_empty_series_lives_5s(self, monkeypatch):
+    def test_empty_series_lives_5s(self, monkeypatch, ttl_left):
         """空分时短缓存 5s 自愈（收盘/非交易时段的合法空不锁死 60s）。"""
         _patch_minutes(monkeypatch, fut={}, idx={})
         assert svc.intraday()["series"] == []
-        assert 3.0 < _ttl_left(svc.cache_key("intraday", day=DAY)) <= 5.0
+        assert 3.0 < ttl_left(svc.cache_key("intraday", day=DAY)) <= 5.0
 
 
 # ════════════════════════════════════════════════════════════════
@@ -282,14 +274,14 @@ class TestIntradayCache:
         assert svc.ttl_policy("intraday", {"day": DAY, "series": [{"t": 931}]}) == (True, 60)
         assert svc.ttl_policy("intraday", {"day": DAY, "series": []}) == (True, 5)
 
-    def test_full_series_lives_60s(self, monkeypatch):
+    def test_full_series_lives_60s(self, monkeypatch, ttl_left):
         _patch_minutes(
             monkeypatch,
             fut={"IFL0": [(931, 4000.0)]},
             idx={"sh000300": [("09:31", 4100.0)]},
         )
         svc.intraday()
-        assert 58.0 < _ttl_left(svc.cache_key("intraday", day=DAY)) <= 60.0
+        assert 58.0 < ttl_left(svc.cache_key("intraday", day=DAY)) <= 60.0
 
     def test_first_call_miss_then_hit(self, monkeypatch):
         _patch_minutes(

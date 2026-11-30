@@ -61,13 +61,6 @@ def gold(monkeypatch):
     monkeypatch.setattr(eltdx_fetchers, "fetch_realtime_quote", _idx)
 
 
-def _ttl_left(key: str) -> float:
-    """条目剩余 TTL（直读内存层元数据）：TTL 档位本身是验收项，只能看 expires_at。"""
-    with cache._memory._lock:
-        _value, expires_at = cache._memory._store[key]
-    return expires_at - time.time()
-
-
 def _seed_stale_snapshot() -> dict:
     """落一条**已过期**的完整快照（ttl=0 立即过期）：模拟「有旧值、需后台刷新」。"""
     value = {
@@ -127,17 +120,17 @@ class TestCacheLanding:
         assert second["cache_hit"] is True
         assert second["count"] == 4
 
-    def test_full_snapshot_entry_lives_60s(self, gold):
+    def test_full_snapshot_entry_lives_60s(self, gold, ttl_left):
         svc.snapshot()
-        assert 58.0 < _ttl_left(svc.cache_key("snapshot")) <= 60.0
+        assert 58.0 < ttl_left(svc.cache_key("snapshot")) <= 60.0
 
-    def test_empty_result_lives_5s(self, gold, monkeypatch):
+    def test_empty_result_lives_5s(self, gold, monkeypatch, ttl_left):
         """空结果短缓存：页面/复盘 5 秒后能自愈，不被空态锁死。"""
         monkeypatch.setattr(eltdx_fetchers, "fetch_realtime_quote", lambda code: None)
         assert svc.snapshot()["count"] == 0
-        assert 3.0 < _ttl_left(svc.cache_key("snapshot")) <= 5.0
+        assert 3.0 < ttl_left(svc.cache_key("snapshot")) <= 5.0
 
-    def test_partial_result_lives_15s(self, gold, monkeypatch):
+    def test_partial_result_lives_15s(self, gold, monkeypatch, ttl_left):
         inner = eltdx_fetchers.fetch_realtime_quote
         monkeypatch.setattr(
             eltdx_fetchers,
@@ -145,7 +138,7 @@ class TestCacheLanding:
             lambda code: None if code == "sh000016" else inner(code),
         )
         assert svc.snapshot()["count"] == 3
-        assert 13.0 < _ttl_left(svc.cache_key("snapshot")) <= 15.0
+        assert 13.0 < ttl_left(svc.cache_key("snapshot")) <= 15.0
 
     def test_cached_at_is_data_timestamp(self, gold):
         """cached_at 是构建时刻（数据时间戳）；命中不刷新它。"""
@@ -307,7 +300,7 @@ class TestRefreshFailure:
         assert kept == seeded, "刷新失败改写了旧值（None 不缓存语义被破坏）"
         assert "error" not in kept
 
-    def test_failure_without_old_value_returns_error_envelope(self, monkeypatch):
+    def test_failure_without_old_value_returns_error_envelope(self, monkeypatch, ttl_left):
         """无旧值 + 刷新失败 → 空态 + error（看板 {**empty, 'error'} 同形），短缓存 5s。"""
 
         def _boom(code: str, market: int = svc.CFFEX_MARKET):
@@ -321,7 +314,7 @@ class TestRefreshFailure:
         assert "loading" not in out  # 失败已定论，不装成「还在加载」
         assert stale_cache.wait_idle(5.0) is True
         assert "error" in (cache.get_stale(svc.cache_key("snapshot")) or {})
-        assert 0.0 < _ttl_left(svc.cache_key("snapshot")) <= 5.0
+        assert 0.0 < ttl_left(svc.cache_key("snapshot")) <= 5.0
 
     def test_error_envelope_is_not_reported_as_hit(self, monkeypatch):
         """失败信封虽在缓存里，5s 内也不得标成有效命中（cache_hit 不谎报）。"""

@@ -24,7 +24,9 @@ from mcp.server.fastmcp import FastMCP
 from ..service import index_futures_service
 from ._mcp_serve import mcp_serve
 
-# 视图扩展位：新增视图只改此元组与 _build 分支（未知 view 仍走 ValueError）
+# 视图扩展位：新增视图要同步四处——本元组、下方 `_build` 派发、service 的
+# `cache_key` 与 `ttl_policy`（漏改 ttl_policy 会让新视图落错 TTL 档，FUTB-04 实证）。
+# 未知 view 仍走 ValueError。
 SUPPORTED_VIEWS: tuple[str, ...] = ("snapshot", "trend", "chain", "intraday")
 
 

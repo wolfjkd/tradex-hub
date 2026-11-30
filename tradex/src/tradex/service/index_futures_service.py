@@ -82,7 +82,7 @@ def ttl_policy(view: str, value: dict[str, Any]) -> tuple[bool, int]:
     「残缺」只对快照成立（缺品种数已知）；trend / intraday / chain 与看板一致
     只有空/非空两档。**series 类视图（trend / intraday）读 `series`，chain 读
     `rows`**——按 `view != "trend"` 折叠会把 intraday 误判成 chain，完整分时
-    也只落 5s（FUTB-04 回归锁）。
+    也只落 5s（FUTB-04 回归锁）。今后新增**输出 series 的视图**必须并入此判定。
     返回值即 `get_or_set` 的 store 回调契约 `(是否落缓存, 有效 TTL)`。
     """
     if view == "snapshot":

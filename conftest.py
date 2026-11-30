@@ -57,6 +57,25 @@ def _clear_index_futures_cache():
     index_futures_service.clear_cache()
 
 
+@pytest.fixture
+def ttl_left():
+    """缓存条目剩余 TTL（直读内存层元数据）——三档 TTL 断言的共用读取口。
+
+    TTL 档位（60/15/5）除 `expires_at` 外无对外可观测面，故断言只能读内存层
+    元数据；收在单点，避免各测试文件手抄（FUTB-04 评审：两处逐字重复）。
+    """
+    import time
+
+    from tradex.utils.cache import cache
+
+    def _ttl_left(key: str) -> float:
+        with cache._memory._lock:
+            _value, expires_at = cache._memory._store[key]
+        return expires_at - time.time()
+
+    return _ttl_left
+
+
 @pytest.fixture(autouse=True)
 def _ensure_sources_registered(request):
     """v3.1.0：确保 SmartRouter 注册全部数据源（作用域锁 tradex/tests 树）。
