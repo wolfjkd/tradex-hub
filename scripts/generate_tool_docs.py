@@ -48,6 +48,8 @@ MODULE_GROUPS: dict[str, tuple[str, str, int]] = {
     "valuation.py": ("L1 数据获取", "估值与持仓", 140),
     "news_events.py": ("L1 数据获取", "新闻公告", 150),
     "market.py": ("L1 数据获取", "市场总览与资金", 160),
+    # 2026-11-30 FUTB-01 期指升贴水下沉 hub（7727 扩展行情独立通道）
+    "index_futures.py": ("L1 数据获取", "股指期货升贴水", 165),
     "macro_fx.py": ("L1 数据获取", "宏观与两融", 170),
     "macro_official.py": ("L1 数据获取", "宏观官方源（统计局 / 中债）", 180),
     "official_disclosure.py": ("L1 数据获取", "境外官方公告（Fed/SEC/FTSE/MSCI 等）", 190),

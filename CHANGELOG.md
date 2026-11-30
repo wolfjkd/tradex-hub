@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **F401/F841 全仓清零**（#63）：202 处未用 import + 16 处未用局部变量清理（分 tools / data_sources / service+api / tests / legacy 五批独立 commit，单批可回滚，运行时行为零变化）；`scripts/check_pyflakes.py` 扩为 **F821 + F401/F841 三合门**（F401/F841 支持 `# noqa` 书面豁免，兼容 re-export 与故意副作用 import 不裸放过），AGENTS.md / pyproject 口径同步；附带修正 kpl 实时情绪测试的过期快照断言（原钉 2026-11-06 `==32`，实时读数必随交易日漂移，改结构与数量合法性断言）
 - **QI-ARCH-22 `_code6` / `_prefixed_code` 同义收敛**（#64）：删除 `akshare_backup` 两份私有副本，统一改指 `utils/symbol.normalize_code_bare` / `normalize_code_with_prefix`（公共家单点，220 样本等价性零差异）；原 `akshare_fetchers` 兼容 re-export 同步下架，调用方全量改指；行为锁定测试 3→14 例（补 sh/sz/bj 前缀映射、ETF/可转债/北交所特例、大小写与已带前缀形态）
 
+### Added（FUTBASIS FUTB-01 期指升贴水下沉 hub，2026-11-30）
+- **新 MCP 工具 `get_index_futures_basis(view="snapshot")`**（mcp_serve 出口，194→195）：一次返回 IF/IH/IC/IM 四品种主力连续的期货价、现货指数价、基差、升贴水率、年化与剩余天数；此前 hub 只有 `get_futures_news`（新闻），盘后复盘的「期指升贴水」长期标暂缺
+- **7727 扩展行情取数层 `data_sources/cffex_fetchers.py`**：与 7709 客户端完全独立的模块级单例 + 独立互斥锁（单连接共享、协议帧不允许交错）——探活选单主机、`timeout=3s` 硬超时、判死 10s 窗口、失败重建重试 2 次；不注册 SmartRouter，失败一律返回 `None`（缺品种语义）
+- **口径层 `service/index_futures_service.py`**：8 个纯函数与看板 `tradex_app/modules/futures_basis.py` 逐字等价（交割日 / 年化 / 基差 / 分位 / 序列对齐 / 状态 / 操作 / 合约类型），四品种映射与 `CFFEX_MARKET=47`（看板自定常量）随常量迁移
+- 新增测试 53 例：8 个纯函数含三处边界（现货 ≤0 返回 (0,0)、交割日当天按 1 天防除零、样本 <20 分位返回 50）、7727 单例/互斥/判死/重试、2026-11-30 收盘黄金样本离线 fixture（容差 0.01）、MCP 注册轨与 view 校验、四品种真连（network 标）
+
 ### Added（运维自检 #65，2026-11-30）
 - **`scripts/check_mcp_venv.py`**：WorkBuddy 托管 venv 只读自检——pyvenv.cfg（home/executable 悬空，11-28 vendor python 挪位事故形态）/ 关键依赖 import（pypdf·akshare·eltdx·fastapi·mcp·pandas·curl_cffi）/ `tradex.__version__` vs 仓库 VERSION / editable 指向本仓库四类检查；`--probe-http` 追加网关 `/health`（版本+工具数）与 `get_official_sources` 同源 REST 行为探针。升级后四步流程（自检→补包→重启 MCP→探针）固化在脚本 docstring 与 AGENTS.md 指针
 

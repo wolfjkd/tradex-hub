@@ -1,0 +1,161 @@
+"""中金所股指期货扩展行情取数（7727 协议，FUTBASIS 下沉，2026-11-30）。
+
+与 7709 标准协议客户端（`eltdx_fetchers` 的 TdxClient 单例）**完全独立**：
+独立模块、独立模块级单例、独立互斥锁。两套协议帧格式不同，扩展行情为单连接
+共享且**协议帧不允许交错**，因此所有调用一律串行互斥（`call`）。
+
+四条超时约束原样承自看板 `tradex_app/modules/futures_basis.py`（2026-11-27
+超时修复，下沉前唯一实现）：
+
+- **外层选主机**：探活挑一台真正应答扩展协议的主机并缓存 5 分钟，
+  `auto_failover=False` 关闭内层 16 台串行故障转移（否则一次坏连接就能
+  把请求拖过 30 秒前端上限）
+- **单命令硬超时**：`timeout=3s`，两次尝试最坏 6s
+- **判死窗口 10s**：连续两次失败后窗口内直接快速失败，不再等上游超时
+- **失败即重建**：关闭旧连接再探活，坏连接状态不被下次复用
+
+本模块**不注册进 SmartRouter**：扩展行情是独立通道，SmartRouter 无对应
+数据源类型（注册门槛见 AGENTS.md 硬约定 11）；失败一律返回 `None`
+（缺品种语义），由上层按缺数渲染，不抛异常。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+
+logger = logging.getLogger("tradex.cffex")
+
+# 扩展行情调用硬上限：单主机 + 关闭多主机故障转移
+EX_TIMEOUT_SEC = 3.0
+EX_PROBE_TIMEOUT_SEC = 1.0
+EX_HOST_TTL_SEC = 300.0
+EX_DEAD_SEC = 10.0
+EX_MAX_ATTEMPTS = 2
+
+_host = ""  # 探活选中的单台主机
+_host_until = 0.0
+_client: Any | None = None
+_dead_until = 0.0  # 连接判死窗口（monotonic）
+# 可重入：call 持锁调用期间 _get_client / _pick_host 会再次抢锁
+_lock = threading.RLock()
+
+
+def _pick_host() -> str:
+    """并发探活选一台真正应答扩展协议的主机（约 1 秒），结果缓存 5 分钟。"""
+    global _host, _host_until
+    now = time.monotonic()
+    with _lock:
+        if _host and now < _host_until:
+            return _host
+    host = ""
+    try:
+        from eltdx.ex import ExTdxClient
+
+        ranked = ExTdxClient.ping_all(timeout=EX_PROBE_TIMEOUT_SEC)
+        if ranked:
+            host = str(ranked[0][0])
+    except Exception as e:  # noqa: BLE001 - 探活失败退化为静态主机表
+        logger.warning("扩展行情主机探活失败: %s", e)
+    if not host:
+        try:
+            from eltdx.ex.hosts import load_ex_hosts
+
+            hosts = load_ex_hosts()
+            host = hosts[0] if hosts else ""
+        except Exception:  # noqa: BLE001
+            host = ""
+    with _lock:
+        _host, _host_until = host, now + EX_HOST_TTL_SEC
+    return host
+
+
+def _build_client() -> Any:
+    """探活 + 建连（单主机、3s 硬超时、关闭内层故障转移）。测试替换点。"""
+    from eltdx.ex import ExTdxClient
+
+    host = _pick_host()
+    if not host:
+        raise TimeoutError("无可用扩展行情主机")
+    client = ExTdxClient(
+        host=host,
+        hosts=[host],
+        timeout=EX_TIMEOUT_SEC,
+        auto_failover=False,
+        probe_on_connect=False,
+    )
+    client.__enter__()
+    return client
+
+
+def _get_client() -> Any:
+    """模块级单例（7727 连接有建立成本，与 7709 客户端互不复用）。"""
+    global _client
+    with _lock:
+        if _client is None:
+            _client = _build_client()
+        return _client
+
+
+def reset_client() -> None:
+    """丢弃旧连接并关闭（防 socket 泄漏与坏连接复用），下次重新探活。"""
+    global _client, _host, _host_until
+    with _lock:
+        old = _client
+        _client = None
+        _host, _host_until = "", 0.0
+    if old is not None:
+        try:
+            old.close()
+        except Exception as e:  # noqa: BLE001 - 关闭失败不影响重建
+            logger.debug("关闭扩展行情旧连接失败: %s", e)
+
+
+def call(fn: Any) -> Any | None:
+    """串行互斥调用扩展行情；重试 2 次，耗尽后判死 10s 并返回 None。
+
+    Args:
+        fn: `fn(client)` 形式的调用回调
+
+    Returns:
+        上游返回值；两次尝试均失败或处于判死窗口 → `None`（缺数语义）
+    """
+    global _dead_until
+    if time.monotonic() < _dead_until:
+        logger.warning("扩展行情连接判死窗口内，快速失败")
+        return None
+    last_err: Exception | None = None
+    for attempt in range(1, EX_MAX_ATTEMPTS + 1):
+        try:
+            with _lock:
+                return fn(_get_client())
+        except Exception as e:  # noqa: BLE001 - 单条命令失败按重试语义处理
+            last_err = e
+            logger.warning("扩展行情调用失败（第 %d 次）: %s", attempt, e)
+            reset_client()
+    _dead_until = time.monotonic() + EX_DEAD_SEC
+    logger.warning("扩展行情调用重试耗尽，判死 %ss: %s", EX_DEAD_SEC, last_err)
+    return None
+
+
+def fetch_futures_quote(code: str, market: int = 47) -> dict[str, float] | None:
+    """单合约实时报价。
+
+    Args:
+        code: 合约代码，如 `IFL0`（主力连续）/ `IF2612`（具体月份）
+        market: 扩展市场号，默认 47 = 中金所（看板自定常量，ExTdxClient 无此属性）
+
+    Returns:
+        `{"price", "prev_close", "oi"}`；无报价或取数失败 → `None`
+    """
+    quote = call(lambda c: c.get_instrument_quote(market, code))
+    price = getattr(quote, "price", None) if quote is not None else None
+    if not price:
+        return None
+    return {
+        "price": float(price),
+        "prev_close": float(getattr(quote, "pre_close", 0) or 0.0),
+        "oi": float(getattr(quote, "kaicang", 0) or 0),
+    }

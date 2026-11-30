@@ -1,8 +1,8 @@
 """MCP 工具可见性中文分组目录（单一真源，2026-11-08）。
 
-GROUPS：（中文名, 一句话说明, [工具名...])，26 组覆盖 192 工具——
-与 docs/MCP_TOOLS.md 全集 diff 对齐（tests/test_server.py 集合断言双向对账，
-QI-ARCH-16 2026-11-22；原 docstring 计 190 为漂移旧账）。
+GROUPS：（中文名, 一句话说明, [工具名...])，27 组覆盖 195 工具——
+与 docs/MCP_TOOLS.md 全集 diff 对齐（tradex/tests/test_server.py 集合断言双向对账，
+QI-ARCH-16 2026-11-22；原 docstring 计 190/192 为漂移旧账，2026-11-30 FUTB-01 校正）。
 消费方：scripts/mcp_profile.py（一键 CLI）、TradeX 看板 MCP 工具页。
 
 预设：lean = 精简一档（禁宏观/转债ETF/备源/三表/基本面低频/事件低频/
@@ -16,6 +16,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         "get_realtime_quote", "get_historical_price", "get_intraday_data",
         "get_market_capitalization", "get_stock_list",
         "get_market_overview", "get_index_volume_compare",
+        "get_index_futures_basis",  # 股指期货主力连续升贴水（FUTBASIS）
     ]),
     ("公司信息", "基本信息/主营/可比公司/搜索", [
         "search_stock", "get_company_info", "get_company_profile", "get_competitors",
