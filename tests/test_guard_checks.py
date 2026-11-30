@@ -49,3 +49,11 @@ class TestGuardChecksMain:
         from check_exit_shapes import main
 
         assert main([]) == 0, "MCP 出口形态与 EXEMPTIONS.md 表一漂移——手写出口先登记豁免（经老板确认），已收拢工具同步清理豁免行"
+
+    def test_mcp_tools_doc(self):
+        from generate_tool_docs import OUT_PATH, collect_tools, render
+
+        assert OUT_PATH.exists(), "docs/MCP_TOOLS.md 不存在——跑 python scripts/generate_tool_docs.py"
+        assert OUT_PATH.read_text(encoding="utf-8") == render(collect_tools()), (
+            "docs/MCP_TOOLS.md 与源码注册不一致（QI-DOC-28）——跑 python scripts/generate_tool_docs.py 重新生成"
+        )

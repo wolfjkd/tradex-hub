@@ -7,13 +7,17 @@
 
 真源与判定规则
 --------------
-1. 只统计 `tradex/src/tradex/tools/*.py` 中**带 `@mcp.tool` 装饰器**的函数
-   —— 与 tools/registry.py 的 `register(mcp)` 函数轨一致（装饰器轨会静默
-   丢工具，已废弃，故不纳入统计）。
+1. 统计 `tradex/src/tradex/tools/*.py` 中两种注册形态（A①A② 架构深化后
+   以引用注册为主，QI-DOC-28 修复）：
+   - 装饰器：`@mcp.tool()` 直接装饰函数；
+   - 引用注册：`mcp.tool()(fn)`，含 `for _fn in (f1, f2, ...): mcp.tool()(_fn)`
+     批量形态。
 2. 每个工具的说明取 docstring 首句；若首行以逗号/顿号等续行标点结尾，
    继续拼接下一行至句末（避免"……量能序列，"这类截断）。
 3. 模块与领域的分组关系写在 `MODULE_GROUPS` 里；出现未登记的模块直接抛错
    —— 强制新增工具模块时同步更新本表，防止清单悄悄漏项。
+4. 引用注册的函数必须在本模块内有定义（生成器要读 docstring）；找不到
+   定义直接抛错，避免静默漏项。
 
 用法
 ----
@@ -89,16 +93,55 @@ class ToolEntry:
     summary: str
 
 
+def _is_mcp_tool_attr(node: ast.AST) -> bool:
+    """判断表达式是否为 `mcp.tool`（属性访问）。"""
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "tool"
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "mcp"
+    )
+
+
 def _is_mcp_tool(node: ast.AST) -> bool:
     """判断函数是否带 @mcp.tool(...) 装饰器。"""
     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return False
     for dec in node.decorator_list:
         target = dec.func if isinstance(dec, ast.Call) else dec
-        if isinstance(target, ast.Attribute) and target.attr == "tool":
-            if isinstance(target.value, ast.Name) and target.value.id == "mcp":
-                return True
+        if _is_mcp_tool_attr(target):
+            return True
     return False
+
+
+def _is_mcp_ref_call(node: ast.AST, var_name: str | None = None) -> bool:
+    """判断是否 `mcp.tool()(name)` 引用注册调用；给定 var_name 时限定参数名。"""
+    if not isinstance(node, ast.Call):
+        return False
+    if not (isinstance(node.func, ast.Call) and not node.func.args and _is_mcp_tool_attr(node.func.func)):
+        return False
+    if not node.args or not isinstance(node.args[0], ast.Name):
+        return False
+    return var_name is None or node.args[0].id == var_name
+
+
+def _registered_names(tree: ast.AST) -> set[str]:
+    """收集一个模块里所有被注册的函数名（装饰器 + 引用注册 + 批量循环）。"""
+    names = {node.name for node in ast.walk(tree) if _is_mcp_tool(node)}
+    loop_vars: set[str] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.For) and isinstance(node.target, ast.Name)):
+            continue
+        if not isinstance(node.iter, (ast.Tuple, ast.List, ast.Set)):
+            continue
+        if not any(_is_mcp_ref_call(child, node.target.id) for child in ast.walk(node)):
+            continue
+        loop_vars.add(node.target.id)
+        names.update(el.id for el in node.iter.elts if isinstance(el, ast.Name))
+    for node in ast.walk(tree):
+        if _is_mcp_ref_call(node) and node.args[0].id not in loop_vars:
+            names.add(node.args[0].id)
+    return names
 
 
 def _summarize(doc: str | None, limit: int = 90) -> str:
@@ -123,23 +166,42 @@ def collect_tools() -> list[ToolEntry]:
     """扫描 tools/*.py，返回按（领域排序键, 模块名, 工具名）排序的工具清单。"""
     entries: list[ToolEntry] = []
     unmapped: list[str] = []
+    unresolved: list[str] = []
+    seen: set[tuple[str, str]] = set()
     for path in sorted(TOOLS_DIR.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        found = [
-            ToolEntry(name=node.name, module=path.name, summary=_summarize(ast.get_docstring(node)))
+        defs = {
+            node.name: node
             for node in ast.walk(tree)
-            if _is_mcp_tool(node)
-        ]
-        if found and path.name not in MODULE_GROUPS:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        names = _registered_names(tree)
+        if names and path.name not in MODULE_GROUPS:
             unmapped.append(path.name)
-        entries.extend(found)
+        for name in sorted(names):
+            node = defs.get(name)
+            if node is None:
+                unresolved.append(f"{path.name}:{name}")
+                continue
+            key = (path.name, name)
+            if key in seen:
+                continue
+            seen.add(key)
+            entries.append(
+                ToolEntry(name=name, module=path.name, summary=_summarize(ast.get_docstring(node)))
+            )
     if unmapped:
         raise SystemExit(
             "以下工具模块未登记到 MODULE_GROUPS，请先补领域归属再生成：\n  - "
             + "\n  - ".join(unmapped)
         )
+    if unresolved:
+        raise SystemExit(
+            "以下引用注册的函数在本模块内找不到定义，生成器无法取说明：\n  - "
+            + "\n  - ".join(unresolved)
+        )
     if not entries:
-        raise SystemExit(f"未在 {TOOLS_DIR} 发现任何 @mcp.tool 装饰的函数")
+        raise SystemExit(f"未在 {TOOLS_DIR} 发现任何已注册的工具函数")
     entries.sort(key=lambda e: (MODULE_GROUPS[e.module][2], e.name))
     names = [e.name for e in entries]
     dupes = {n for n in names if names.count(n) > 1}
@@ -160,7 +222,7 @@ def render(entries: list[ToolEntry]) -> str:
         "# MCP 工具清单",
         "",
         f"> 本文件由 `scripts/generate_tool_docs.py` 从源码 AST 生成（`tradex/src/tradex/tools/*.py`",
-        f"> 中带 `@mcp.tool` 装饰器的函数），**请勿手工编辑**。当前版本 **v{version}**，共 **{total} 个工具**。",
+        f"> 中带 `@mcp.tool` 装饰器或 `mcp.tool()(fn)` 引用注册的函数），**请勿手工编辑**。当前版本 **v{version}**，共 **{total} 个工具**。",
         "> 工具增删后重跑脚本即可：`python scripts/generate_tool_docs.py`。",
         "",
         "## 总览",
@@ -190,7 +252,7 @@ def render(entries: list[ToolEntry]) -> str:
 
     out.append("---")
     out.append("")
-    out.append("工具调用方式见 [README.md](../README.md#mcp-工具清单168-个)。")
+    out.append(f"工具调用方式见 [README.md](../README.md#mcp-工具清单{total}-个)。")
     out.append("")
     return "\n".join(out)
 

@@ -1,10 +1,7 @@
 # MCP 工具清单
 
 > 本文件由 `scripts/generate_tool_docs.py` 从源码 AST 生成（`tradex/src/tradex/tools/*.py`
-> 中带 `@mcp.tool` 装饰器的函数），**请勿手工编辑**。当前版本 **v3.9.6**，共 **194 个工具**。
-> ⚠️ 2026-11-27 注：generate_tool_docs.py 的 AST 扫描对 QI-ARCH-02 引用注册形态
-> （`mcp.tool()(_fn)`）失效（仅能扫出 36 个装饰器形态工具），本文件新增条目暂走
-> 手工同步；生成器修复另立工单。
+> 中带 `@mcp.tool` 装饰器或 `mcp.tool()(fn)` 引用注册的函数），**请勿手工编辑**。当前版本 **v3.9.6**，共 **194 个工具**。
 > 工具增删后重跑脚本即可：`python scripts/generate_tool_docs.py`。
 
 ## 总览
@@ -127,7 +124,7 @@
 
 | 工具 | 说明 |
 |------|------|
-| `get_official_disclosures` | 获取境外官方机构一手公告（OFFSRC-00 专项；fed/sec_edgar/msci/ftse/hkex 五源，bea/bls 需 Key）。 |
+| `get_official_disclosures` | 获取境外官方机构一手公告（OFFSRC-00 专项）。 |
 | `get_official_sources` | 列出已接入的境外官方公告源清单（OFFSRC-00 专项）。 |
 
 ### 信号数据 · 基础（6 个）
@@ -396,4 +393,4 @@
 
 ---
 
-工具调用方式见 [README.md](../README.md#mcp-工具清单168-个)。
+工具调用方式见 [README.md](../README.md#mcp-工具清单194-个)。
