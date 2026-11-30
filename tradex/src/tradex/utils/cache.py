@@ -13,6 +13,10 @@ Two-level cache:
 - Level 2: File-based JSON cache (persistent across restarts)
 
 Thread-safe with threading.Lock and configurable max_size LRU eviction.
+
+Stale reads (FUTB-00): expired memory entries stay readable via ``get_stale()``
+until ``cleanup()`` or LRU eviction reclaims them; ``get()`` still returns None
+for expired entries (its contract is unchanged).
 """
 
 import hashlib
@@ -53,19 +57,39 @@ class TTLCache:
         self._miss_count: int = 0
 
     def get(self, key: str) -> Any | None:
-        """Get a cached value if it exists and hasn't expired."""
+        """Get a cached value if it exists and hasn't expired.
+
+        过期条目**不在此处删除**（FUTB-00，2026-11-30）：保留上次有效值供
+        `get_stale` 读取，回收交给 `cleanup` 与 LRU 淘汰。
+        """
         with self._lock:
-            if key in self._store:
-                value, expires_at = self._store[key]
+            entry = self._store.get(key)
+            if entry is not None:
+                value, expires_at = entry
                 if time.time() < expires_at:
                     # Move to end (most recently used)
                     self._store.move_to_end(key)
                     self._hit_count += 1
                     return value
-                # Expired, remove it
-                del self._store[key]
             self._miss_count += 1
         return None
+
+    def get_stale(self, key: str) -> Any | None:
+        """读取条目上次有效值，**不判过期**（「过期旧值可读」原语，FUTB-00）。
+
+        与 `get` 的分工：`get` 只返回新鲜值；本方法在条目已过期时仍返回旧值，
+        供「过期先返旧值 + 后台刷新」链路使用（FUTB-03）。
+
+        旁路读语义：不提升 LRU 顺序（避免旧值挤掉有效条目）、不计入 hit/miss
+        （命中率口径保持只反映 `get`）。
+
+        Returns:
+            条目上次写入的值；条目不存在、已被 `invalidate` 或已被 `cleanup` /
+            LRU 淘汰移除时返回 None。
+        """
+        with self._lock:
+            entry = self._store.get(key)
+            return None if entry is None else entry[0]
 
     def set(self, key: str, value: Any, ttl: int = TTL_DAILY) -> None:
         """Store a value with a TTL in seconds."""
@@ -274,6 +298,21 @@ class TwoLevelCache:
                 return result
 
         return None
+
+    def get_stale(self, key: str) -> Any | None:
+        """读取内存层上次有效值（过期可读），**不查文件层**。
+
+        文件层条目 TTL 均 >= FILE_CACHE_TTL_THRESHOLD（1 小时），而「过期先返
+        旧值」场景全是 60s 级短 TTL（不落文件），故文件层不提供 stale 语义
+        （FUTB-00 边界）。`invalidate` 会同时清内存与文件，失效后本方法同样返回空。
+
+        Args:
+            key: 缓存键
+
+        Returns:
+            内存层条目上次写入的值；条目不存在或已被 `invalidate` 清除时返回 None。
+        """
+        return self._memory.get_stale(key)
 
     def set(self, key: str, value: Any, ttl: int = TTL_DAILY) -> None:
         """写入缓存：内存必写，长 TTL 数据同时写文件。
