@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import time
 
 import pytest
 from fastapi import FastAPI
@@ -137,7 +136,7 @@ class TestMetricsEndpoints:
 class TestSlowQueryLog:
     def test_slow_query_log_written(self, tmp_path, monkeypatch):
         """慢查询应写入日志文件。"""
-        from tradex.metrics import _log_slow_query, _SLOW_QUERY_LOG
+        from tradex.metrics import _log_slow_query
         # 重定向日志路径到临时目录
         fake_log = tmp_path / "slow.log"
         # 直接 patch 内部 open 目标（通过 monkeypatch 模块变量）
@@ -174,7 +173,7 @@ class TestDataSourceMetrics:
 
     def test_smart_router_success_path_records_metric(self):
         """smart_router.route 成功路径应触发 record_data_source（health=1）。"""
-        from astock_signals.smart_router import SmartRouter, _record_data_source_metric
+        from astock_signals.smart_router import SmartRouter
         from tradex.metrics import data_source_health
 
         router = SmartRouter()

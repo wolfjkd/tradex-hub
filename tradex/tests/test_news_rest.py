@@ -7,9 +7,7 @@ get_company_announcements / search_news），news_events.py 的其它 12 个工�
 
 from __future__ import annotations
 
-from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from tradex.api.schemas import ERR_BAD_REQUEST, ERR_DATA_SOURCE_UNREACHABLE, ERR_OK

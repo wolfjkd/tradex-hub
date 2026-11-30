@@ -2,7 +2,6 @@
 Tests for the MCP server setup and tool registration.
 """
 
-import pytest
 
 
 class TestServerSetup:

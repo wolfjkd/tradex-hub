@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from tradex.api.schemas import ERR_BAD_REQUEST, ERR_OK
+from tradex.api.schemas import ERR_BAD_REQUEST
 
 
 def _build_min_app():

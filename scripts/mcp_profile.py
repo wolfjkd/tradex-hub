@@ -19,12 +19,10 @@ WorkBuddy/ZCode 界面在 MCP 重连后显示的数字即与实际一致。
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 import time
 import urllib.request
-from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

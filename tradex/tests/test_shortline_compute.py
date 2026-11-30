@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from tradex.shortline import compute
 from tradex.shortline.compute import PoolSnapshot

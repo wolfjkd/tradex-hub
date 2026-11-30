@@ -108,7 +108,7 @@ class TestCloseFetch:
 
     def test_idempotent_second_call_does_not_rewrite(self, monkeypatch, _isolated_store):
         monkeypatch.setattr(shortline_service, "_router", _FakeRouter())
-        first = store.close_fetch(date=_DEFAULT_DATE)
+        store.close_fetch(date=_DEFAULT_DATE)
         path = store.record_path(_DEFAULT_DATE)
         content = path.read_text(encoding="utf-8")
 

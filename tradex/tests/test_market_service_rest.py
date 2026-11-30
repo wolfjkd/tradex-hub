@@ -21,7 +21,6 @@ from fastapi.testclient import TestClient
 
 from tradex.api.schemas import (
     ERR_BAD_REQUEST,
-    ERR_DATA_SOURCE_UNREACHABLE,
     ERR_OK,
 )
 
@@ -214,7 +213,6 @@ class TestMcpThinWrapperContract:
         通过 mock service 函数返回值，验证薄包装用 json.dumps 序列化。
         """
         from tradex.service import market_service
-        from tradex.tools import market as market_tools
 
         # Mock service 返回一个简单 dict
         fake_payload = {"indices": [{"name": "上证指数"}], "source": "test"}

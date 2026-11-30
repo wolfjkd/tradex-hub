@@ -10,7 +10,6 @@
 """
 
 import subprocess
-import json
 import time
 import sys
 from datetime import datetime

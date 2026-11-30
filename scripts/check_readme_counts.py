@@ -16,8 +16,6 @@ badge REST-81 漏改、v3.9.1 计数笔误均为本脚本靶子）。
 
 from __future__ import annotations
 
-import ast
-import io
 import re
 import sys
 from pathlib import Path

@@ -39,7 +39,7 @@ import sys
 import time
 import urllib.request
 import urllib.error
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from typing import Any
 
 # ===== 配置区 =====

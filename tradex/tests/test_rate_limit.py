@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tradex.api.schemas import ERR_OK, ERR_RATE_LIMIT
+from tradex.api.schemas import ERR_RATE_LIMIT
 
 
 def _build_rate_limit_app(

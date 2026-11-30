@@ -6,7 +6,6 @@ import json
 import time
 
 import pandas as pd
-import pytest
 
 from tradex.utils.cache import TTLCache
 from tradex.utils.formatter import df_to_json, dict_to_json, error_response

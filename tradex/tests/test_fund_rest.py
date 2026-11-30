@@ -55,15 +55,12 @@ def _eastmoney_blocked() -> bool:
 _EM_BLOCKED = _eastmoney_blocked()
 _em_skip = pytest.mark.skipif(_EM_BLOCKED, reason="东财 push2 族风控退役期（2026-09-23 起），fund_flow 数据源失效")
 
-import json
-from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from tradex.api.schemas import (
     ERR_BAD_REQUEST,
-    ERR_DATA_SOURCE_UNREACHABLE,
     ERR_OK,
 )
 
@@ -174,7 +171,6 @@ class TestFundMcpContract:
 
     def test_tools_market_still_imports_money_flow_service(self):
         """tools/market.py 的 get_money_flow MCP 工具调用 market_service.get_money_flow。"""
-        from tradex.service import market_service
         from tradex.tools import market as market_tools
 
         # 工具模块通过 market_service 间接调用，已验证（工单 02）

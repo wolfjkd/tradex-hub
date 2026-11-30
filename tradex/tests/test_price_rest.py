@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 from unittest.mock import patch
 
 import pytest
@@ -18,7 +17,6 @@ from fastapi.testclient import TestClient
 
 from tradex.api.schemas import (
     ERR_BAD_REQUEST,
-    ERR_DATA_SOURCE_UNREACHABLE,
     ERR_OK,
 )
 

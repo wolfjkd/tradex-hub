@@ -24,7 +24,6 @@ from tradex.data_sources.official_disclosure_fetchers import (
     OfficialDisclosureSourceError,
     _date_en_dmy_to_iso,
     _date_en_to_iso,
-    _hkex_resolve_stock_id,
     _msci_period_from_code,
     _msci_review_code,
     OfficialDisclosureUnavailableError,

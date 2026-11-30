@@ -18,7 +18,6 @@ from tradex.api.schemas import (
     ERR_INTERNAL,
     ERR_NOT_FOUND,
     ERR_OK,
-    Envelope,
     envelope_err,
     envelope_ok,
 )

@@ -13,7 +13,7 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from tradex.api.schemas import ERR_BAD_REQUEST, ERR_OK
+from tradex.api.schemas import ERR_BAD_REQUEST
 
 
 def _eastmoney_blocked() -> bool:

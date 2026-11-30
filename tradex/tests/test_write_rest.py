@@ -8,8 +8,6 @@
 from __future__ import annotations
 
 import json
-import os
-import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -470,7 +468,7 @@ class TestConcurrentWrites:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
             futures = [executor.submit(_add, i) for i in range(10)]
-            results = [f.result() for f in futures]
+            [f.result() for f in futures]  # 逐个取结果：线程内异常在此重新抛出
 
         result = write_service.list_watchlist()
         assert result["count"] == 10
