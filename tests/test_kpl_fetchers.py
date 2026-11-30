@@ -89,6 +89,35 @@ class TestKplGet:
             m_sess.return_value.get.return_value = resp
             assert _kpl_get("https://x", {"a": "X"})["info"] == [1]
 
+    def test_errcode_1020_is_business_error(self):
+        """#69：1020 = 业务性拒绝（未发布/参数无效），须区别于源故障。"""
+        from tradex.data_sources.kpl_fetchers import KplBusinessError, _kpl_get
+
+        resp = MagicMock()
+        resp.json.return_value = {"errcode": "1020", "errmsg": "参数出错"}
+        resp.raise_for_status = MagicMock()
+        with patch(
+            "tradex.data_sources.kpl_fetchers._kpl_session"
+        ) as m_sess:
+            m_sess.return_value.get.return_value = resp
+            with pytest.raises(KplBusinessError):
+                _kpl_get("https://x", {"a": "X"})
+
+    def test_other_errcode_stays_hard_error(self):
+        """非 1020 的业务应答仍按硬失败处理，避免掩盖真实接口问题。"""
+        from tradex.data_sources.kpl_fetchers import KplBusinessError, _kpl_get
+
+        resp = MagicMock()
+        resp.json.return_value = {"errcode": "500", "errmsg": "server error"}
+        resp.raise_for_status = MagicMock()
+        with patch(
+            "tradex.data_sources.kpl_fetchers._kpl_session"
+        ) as m_sess:
+            m_sess.return_value.get.return_value = resp
+            with pytest.raises(RuntimeError) as exc_info:
+                _kpl_get("https://x", {"a": "X"})
+            assert not isinstance(exc_info.value, KplBusinessError)
+
 
 class TestSessionDirectConnect:
     """直连铁律：KPL 会话必须禁读代理环境变量 + Dalvik UA。"""

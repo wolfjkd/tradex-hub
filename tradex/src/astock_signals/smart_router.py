@@ -41,28 +41,33 @@ _ROUTE_EXECUTOR = concurrent.futures.ThreadPoolExecutor(
     max_workers=8, thread_name_prefix="smartrouter"
 )
 
-# 失败分级（工单 04，2026-11-01）：
+# 失败分级（工单 04，2026-11-01；#69 2026-11-30 增 business）：
 #   rate_limit — 上游限流（如 akshare 1.20.7+ RateLimitError 立即抛不重试）。
 #                源本身没坏，属临时性失败，轻罚且不触发拉黑，避免东财限流
 #                把好源打进黑名单长期降权。
 #   timeout    — 请求超时（路由层掐断或上游抛 Timeout 家族异常）。
+#   business   — 上游业务性拒绝（如 KPL errcode=1020「参数出错/当日未发布」）。
+#                语义是「这个请求现在没有数据」，不是源故障：不计连败、不扣分。
 #   hard       — 其余失败（接口失效/异常等），按原逻辑重罚。
-_FAILURE_KINDS = ("rate_limit", "timeout", "hard")
+_FAILURE_KINDS = ("rate_limit", "timeout", "business", "hard")
 
 
 def _classify_failure(exc: BaseException) -> str:
-    """把源失败归入 rate_limit / timeout / hard 三类。
+    """把源失败归入 rate_limit / timeout / business / hard 四类。
 
     用异常类名判定而非 import 上游包：SmartRouter 是通用路由器，
     不依赖 akshare/requests 等具体数据源库的异常类型树。
     requests 的 ReadTimeout/ConnectTimeout、内置 TimeoutError（3.10+ 即
     socket.timeout）、akshare RateLimitError 的类名均命中下述模式。
+    业务性拒绝由数据源层抛类名含 Business 的异常（如 KplBusinessError）。
     """
     name = type(exc).__name__
     if "RateLimit" in name:
         return "rate_limit"
     if "Timeout" in name:
         return "timeout"
+    if "Business" in name:
+        return "business"
     return "hard"
 
 
@@ -135,11 +140,16 @@ class SourceHealth:
           连吃 5 次超时仍按原逻辑归零拉黑。
         - "hard"（默认）：接口失效等硬失败，按原逻辑重罚（-20×连败系数，
           5 次归零拉黑）。
+        - "business"（#69，2026-11-30）：业务性拒绝（如 errcode=1020 当日未发布）。
+          不计连败、不扣健康分、不触发拉黑 —— 源本身没坏。
         """
         with self._mutex:
             self.total_calls += 1
             self.fail_count += 1
             self.last_fail_ts = time.time()
+            if kind == "business":
+                # 业务性拒绝：只记账，不惩罚（评分与连败均不动）
+                return
             if kind == "rate_limit":
                 # 限流轻罚：不推进连败计数，源不进黑名单
                 self.score = max(0, self.score - 2)
@@ -368,6 +378,11 @@ class SmartRouter:
                     logger.warning(
                         "SmartRouter: %s via %s UPSTREAM TIMEOUT (%.0fms): %s: %s",
                         data_type, source_name, latency_ms, type(e).__name__, e,
+                    )
+                elif failure_kind == "business":
+                    logger.warning(
+                        "SmartRouter: %s via %s BUSINESS-REJECTED (no penalty): %s: %s",
+                        data_type, source_name, type(e).__name__, e,
                     )
                 else:
                     logger.warning(

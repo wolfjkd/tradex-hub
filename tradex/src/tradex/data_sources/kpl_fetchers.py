@@ -104,6 +104,13 @@ KPL_BIDDING_FIELDS: dict[int, str] = {
 _session: requests.Session | None = None
 
 
+class KplBusinessError(RuntimeError):
+    """KPL 业务性应答错误（如 errcode=1020：参数无效/当日数据尚未发布）。
+
+    与 HTTP/解析类错误区分：这不是源故障，不应计入 SmartRouter 连败与拉黑。
+    """
+
+
 def _kpl_session() -> requests.Session:
     """KPL 会话（懒初始化）。铁律：国内接口直连，禁读代理环境变量。"""
     global _session
@@ -130,7 +137,8 @@ def _kpl_get(base: str, params: dict[str, Any]) -> dict[str, Any]:
     payload = resp.json()
     errcode = str(payload.get("errcode", ""))
     if errcode != "0":
-        raise RuntimeError(
+        exc_type = KplBusinessError if errcode == "1020" else RuntimeError
+        raise exc_type(
             f"KPL {params.get('a')} 返回 errcode={errcode} "
             f"errmsg={payload.get('errmsg')!r}"
         )

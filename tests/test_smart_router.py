@@ -5,7 +5,7 @@
 import pytest
 from unittest.mock import MagicMock
 
-from astock_signals.smart_router import SmartRouter, SourceHealth
+from astock_signals.smart_router import SmartRouter, SourceHealth, _classify_failure
 
 
 class TestSourceHealth:
@@ -63,6 +63,32 @@ class TestSourceHealth:
         h.score = 95.0
         h.recover(20.0)
         assert h.score == 100.0
+
+
+class TestBusinessFailure:
+    """#69：业务性拒绝不是源故障，不得扣分/计连败/拉黑。"""
+
+    def test_classify_business_error(self):
+        class KplBusinessError(RuntimeError):
+            pass
+
+        assert _classify_failure(KplBusinessError("errcode=1020")) == "business"
+
+    def test_business_failures_do_not_penalize(self):
+        h = SourceHealth(name="kpl")
+        for _ in range(10):
+            h.record_failure("business")
+        assert h.score == 100.0
+        assert h.consecutive_fails == 0
+        assert h.is_healthy is True
+        assert h.fail_count == 10
+
+    def test_hard_failure_still_blacklists(self):
+        h = SourceHealth(name="hard")
+        for _ in range(5):
+            h.record_failure("hard")
+        assert h.score == 0.0
+        assert h.is_healthy is False
 
 
 class TestSmartRouter:
