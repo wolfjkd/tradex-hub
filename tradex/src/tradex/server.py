@@ -18,10 +18,18 @@ logger = logging.getLogger(__name__)
 async def _server_lifespan(app):
     """MCP server 生命周期钩子（v3.3.11 起）。
 
-    启动:无额外动作（数据源/工具在 import 时已注册）。
+    启动:预热期指升贴水快照缓存（FUTB-03）——只起 daemon 线程、立即返回；
+         pytest 环境与 `TRADEX_WARMUP=0` 自动跳过（见 utils/warmup.py）。
     关闭:清理常驻资源（eltdx 常驻推送连接等），避免进程退出悬挂。
     """
     logger.info("tradex MCP server starting")
+    try:
+        # 函数内 import：预热模块依赖 service 层，放在模块顶部会加重 server 导入面
+        from .utils.warmup import start_background_warmup
+
+        start_background_warmup()
+    except Exception as exc:  # noqa: BLE001 - 预热失败不得影响网关存活
+        logger.debug("启动预热发起失败: %s", exc)
     try:
         yield {}
     finally:

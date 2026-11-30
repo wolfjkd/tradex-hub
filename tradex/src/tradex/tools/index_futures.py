@@ -9,6 +9,10 @@
 现货走 7709 标准协议（`eltdx_fetchers`），口径纯函数在
 `service/index_futures_service`——与 TradeX 看板同一份实现。
 
+缓存（FUTB-03）：三视图共用「过期先返旧值 + 后台单飞刷新」语义，完整数据 60s /
+残缺 15s / 空 5s。请求线程不等上游：有旧值立返（信封标 `stale`），无旧值最多等
+5s 后返空态（标 `loading`）并继续后台拉取；网关启动时已预热快照。
+
 注册轨：只用 `register(mcp)` 函数轨（`@register_tool` 装饰器轨已删除，
 用了会静默消失）。
 """
@@ -50,6 +54,10 @@ async def get_index_futures_basis(
           fut_price/fut_chg_pct/basis/basis_pct/annual/hist_n/rank/status/
           action）+ percentiles（rank 为合约上市以来全史分位，与 trend 口径不同）
         单品种缺数时该品种字段为 null（不整单失败）。
+
+        缓存状态位（所有视图）：cache_hit=true 命中未过期缓存；stale=true 返的
+        是过期旧值（后台正在刷新）；loading=true 无旧值且等满 5s（后台继续拉）；
+        cached_at 为数据构建时刻。刷新失败且无旧值时附 error 字段（空态 + 原因）。
     """
     view = (view or "snapshot").strip().lower()
 
@@ -64,6 +72,9 @@ async def get_index_futures_basis(
             return index_futures_service.chain_detail((product or "IC").strip().upper())
         return index_futures_service.snapshot()
 
+    # 出口仍走 mcp_serve 单点直出（出口形态护栏 `check_exit_shapes.py` 只认这一形态，
+    # 换 asyncio.to_thread 包裹会被判成「手写出口」→ 需改护栏或新增豁免行，均不在
+    # 本票边界内）。冷启等待上限 5s 由 FIRST_WAIT_SEC 兜住，且网关启动预热后首调即命中。
     return mcp_serve(
         "get_index_futures_basis",
         _build,

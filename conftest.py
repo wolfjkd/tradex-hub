@@ -40,6 +40,24 @@ def _tool_visibility_full(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _clear_index_futures_cache():
+    """FUTBASIS（FUTB-03）：期指三视图共享进程级缓存，逐用例前后清空。
+
+    收在单点而非各测试文件手抄（conftest 合并纪律，QI-ARCH-12）：不清会让
+    test_index_futures_* 之间互相污染（上一条用例的值与 TTL 被下一条读到）。
+    先排空后台刷新线程再清值，避免在飞线程把上一条用例的数写回下一条。
+    """
+    from tradex.service import index_futures_service
+    from tradex.utils import stale_cache
+
+    stale_cache.wait_idle(2.0)
+    index_futures_service.clear_cache()
+    yield
+    stale_cache.wait_idle(2.0)
+    index_futures_service.clear_cache()
+
+
+@pytest.fixture(autouse=True)
 def _ensure_sources_registered(request):
     """v3.1.0：确保 SmartRouter 注册全部数据源（作用域锁 tradex/tests 树）。
 

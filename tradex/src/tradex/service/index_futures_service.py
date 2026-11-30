@@ -19,9 +19,10 @@
 单例），现货走 `eltdx_fetchers`（7709 标准协议，已在 SmartRouter 注册）。
 依赖方向只能是 `tradex → tradex-hub`，本模块不得 import `tradex_app`。
 
-本批（FUTB-01/02）为同步取数：每次调用直取上游。「过期先返旧值 + 后台单飞
-刷新 + 三档 TTL」由 FUTB-03 落在 cache 层原语上，**本模块不手写缓存**——
-看板 `_cached` / `_cached_or_warm` 的当日缓存语义在此由 FUTB-03 统一接管。
+缓存（FUTB-03，2026-11-30）：三视图全部经 `utils/stale_cache` 出入——**请求线程
+绝不等上游**（有旧值先返旧值 + 后台单飞刷新；无旧值最多等 5s），三档 TTL（完整
+60s / 残缺 15s / 空 5s）由 `ttl_policy` 经 `get_or_set` 的 store 回调表达，本模块
+**不 import cache、不手写 get/set**（硬约定 7）。缓存键由 `cache_key` 单点生成。
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ..data_sources import cffex_fetchers
+from ..utils import stale_cache
 
 logger = logging.getLogger("tradex.index_futures")
 
@@ -48,6 +50,60 @@ PRODUCTS: list[dict[str, str]] = [
 # 中金所扩展市场号：看板自定常量（ExTdxClient 无 CFFEX_MARKET 属性）。
 # 唯一真源在取数层 `cffex_fetchers`，此处按引用取用，禁止第二处硬编码
 CFFEX_MARKET = cffex_fetchers.CFFEX_MARKET
+
+_CACHE_PREFIX = "index_futures"
+
+
+# ── 缓存键与三档 TTL（FUTB-03）─────────────────────────────────
+
+def cache_key(view: str, *, days: int = 20, product: str | None = None) -> str:
+    """缓存键单点（每视图/参数各一键）。
+
+    本批只覆盖 `snapshot` / `trend:20|60` / `chain:<product>`；`intraday` 归 FUTB-04，
+    届时只在 `SUPPORTED_VIEWS` 与 `_build` 分支扩展，键生成沿用本函数。
+    """
+    if view == "snapshot":
+        return f"{_CACHE_PREFIX}:snapshot"
+    if view == "trend":
+        return f"{_CACHE_PREFIX}:trend:{60 if days == 60 else 20}"
+    return f"{_CACHE_PREFIX}:chain:{(product or 'IC').strip().upper()}"
+
+
+def ttl_policy(view: str, value: dict[str, Any]) -> tuple[bool, int]:
+    """三档 TTL（看板 `_cache_ttl` 同款）：完整 60s / 残缺 15s / 空 5s。
+
+    「残缺」只对快照成立（缺品种数已知）；trend / chain 与看板一致只有空/非空两档。
+    返回值即 `get_or_set` 的 store 回调契约 `(是否落缓存, 有效 TTL)`。
+    """
+    if view == "snapshot":
+        count = int(value.get("count") or 0)
+        if count == 0:
+            return True, stale_cache.TTL_EMPTY_SEC
+        if count < len(PRODUCTS):
+            return True, stale_cache.TTL_PARTIAL_SEC
+        return True, stale_cache.TTL_FULL_SEC
+    series_field = "series" if view == "trend" else "rows"
+    if not value.get(series_field):
+        return True, stale_cache.TTL_EMPTY_SEC
+    return True, stale_cache.TTL_FULL_SEC
+
+
+_EMPTY_SNAPSHOT: dict[str, Any] = {"items": [], "count": 0, "cached_at": ""}
+
+
+def _empty_trend(days: int) -> dict[str, Any]:
+    return {"days": days, "series": [], "products": [], "cached_at": ""}
+
+
+def _empty_chain(prod: dict[str, str]) -> dict[str, Any]:
+    return {
+        "ok": True, "id": prod["id"], "name": prod["name"], "idx_price": None,
+        "rows": [],
+        "percentiles": {
+            "n": 0, "p10": None, "p25": None, "p50": None, "p75": None, "p90": None,
+        },
+        "cached_at": "",
+    }
 
 
 def _now() -> datetime:
@@ -229,9 +285,16 @@ def build_snapshot() -> dict[str, Any]:
 def snapshot() -> dict[str, Any]:
     """四品种升贴水快照（IF/IH/IC/IM 期货价、现货价、基差、升贴水率、年化、剩余天数）。
 
-    本批（FUTB-01）同步取数；缓存与后台刷新语义由 FUTB-03 落地。
+    缓存语义（FUTB-03）：命中即返；过期先返旧值 + 后台单飞刷新；无旧值最多等
+    `FIRST_WAIT_SEC`。返回信封附 `cache_hit` / `stale` / `loading` 三个状态位，
+    数据时刻见 `cached_at`。
     """
-    return build_snapshot()
+    return stale_cache.get_or_refresh(
+        cache_key("snapshot"),
+        build_snapshot,
+        _EMPTY_SNAPSHOT,
+        policy=lambda value: ttl_policy("snapshot", value),
+    )
 
 
 # ── 多日趋势（日 K 对齐 → 日终基差率序列）────────────────────────
@@ -328,10 +391,15 @@ def build_trend(days: int) -> dict[str, Any]:
 def trend(days: int = 20) -> dict[str, Any]:
     """多日日终基差率（days ∈ {20, 60}，其余按 20——看板同款归一化）。
 
-    本批（FUTB-02）同步取数；缓存与后台刷新语义由 FUTB-03 落地。
+    缓存语义同 `snapshot`：按 days 分键（`trend:20` / `trend:60`），两档互不影响。
     """
     days = 60 if days == 60 else 20
-    return build_trend(days)
+    return stale_cache.get_or_refresh(
+        cache_key("trend", days=days),
+        lambda: build_trend(days),
+        _empty_trend(days),
+        policy=lambda value: ttl_policy("trend", value),
+    )
 
 
 # ── 全合约链（全挂牌合约 + 历史分位 + 状态/操作标签）───────────────
@@ -351,8 +419,9 @@ def _gen_month_codes(now: date | None = None) -> list[int]:
 def _listed_contracts(prefix: str) -> list[str]:
     """逐个报价探测挂牌合约（月份码生成 → 有价即挂牌）。
 
-    看板在此挂了一层「结果当日缓存」省掉 13 次重复探测；hub 硬约定 7 禁手写
-    缓存，本批先同步直取（耗时由 FUTB-03 的缓存层统一收敛）。
+    13 次探测曾经每次调用都做一遍；FUTB-03 起整个 chain 视图按 `chain:<product>`
+    落缓存（完整 60s），探测成本被视图级缓存摊平——不必再单独手写「当日缓存」
+    （硬约定 7 禁手写 get/set）。
     """
     out: list[str] = []
     for code_int in _gen_month_codes():
@@ -391,22 +460,32 @@ def _pctl(values: list[float], p: float) -> float | None:
 
 
 def chain_detail(product_id: str, now: date | None = None) -> dict[str, Any]:
-    """单品种全挂牌合约明细：合约/类型/到期/剩余/期货/涨跌%/基差/基差率/年化/
-    历史分位/状态/操作 + 分位汇总行。
+    """单品种全挂牌合约明细（缓存入口）。
 
-    历史分位口径 V1 = 合约自身上市以来日终基差率分位（看板同款）；
-    与 trend 视图的 `rank`（**窗口**分位）口径不同，两者不可互比。样本不足
-    20 时 `percentile_rank` 返回 50（中性，看板既定语义）。
+    未知品种是参数错误、不进缓存（原样返回看板 REST 契约 `{"ok": False, "reason"}`）；
+    其余情况经 `stale_cache` 三段式读取，键为 `chain:<product>`。
 
-    未知品种返回 `{"ok": False, "reason": ...}`——这是看板 REST 的既有契约
-    （端点原样返回，不改 500），故服务层保留而不抛 ValueError。
-
-    本批（FUTB-02）同步取数：13 次挂牌探测 + 每合约 260 根日 K，耗时由
-    FUTB-03 缓存层收敛。
+    刷新失败且无旧值时返回**空链 + `error` 字段**（看板 `_refresh_worker` 失败分支
+    同形：`{**empty, "error": str(e)[:160]}`），供 FUTB-06 的 shim 原样回传。
     """
     prod = next((p for p in PRODUCTS if p["id"] == product_id), None)
     if prod is None:
         return {"ok": False, "reason": f"未知品种 {product_id}"}
+    return stale_cache.get_or_refresh(
+        cache_key("chain", product=prod["id"]),
+        lambda: _build_chain(prod, now),
+        _empty_chain(prod),
+        policy=lambda value: ttl_policy("chain", value),
+    )
+
+
+def _build_chain(prod: dict[str, str], now: date | None = None) -> dict[str, Any]:
+    """全挂牌合约明细构建（后台刷新线程执行）。
+
+    历史分位口径 V1 = 合约自身上市以来日终基差率分位（看板同款）；
+    与 trend 视图的 `rank`（**窗口**分位）口径不同，两者不可互比。样本不足
+    20 时 `percentile_rank` 返回 50（中性，看板既定语义）。
+    """
     today = now or _today()
 
     from ..data_sources.eltdx_fetchers import fetch_realtime_quote
@@ -469,3 +548,23 @@ def chain_detail(product_id: str, now: date | None = None) -> dict[str, Any]:
         },
         "cached_at": _now().strftime("%H:%M:%S"),
     }
+
+
+# ── 缓存运维面（预热 / 强制刷新）────────────────────────────────
+
+def warm_snapshot() -> None:
+    """预热快照缓存（网关启动调用；只起后台刷新线程，立即返回）。"""
+    stale_cache.warm(
+        cache_key("snapshot"),
+        build_snapshot,
+        _EMPTY_SNAPSHOT,
+        policy=lambda value: ttl_policy("snapshot", value),
+    )
+
+
+def clear_cache() -> None:
+    """清空三视图缓存与单飞登记（测试隔离 / 手工强制刷新）。"""
+    keys = [cache_key("snapshot")]
+    keys += [cache_key("trend", days=d) for d in (20, 60)]
+    keys += [cache_key("chain", product=p["id"]) for p in PRODUCTS]
+    stale_cache.invalidate(*keys)
