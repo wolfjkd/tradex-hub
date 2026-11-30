@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+### Changed（DEP-ELTDX-337 eltdx 升级，2026-11-30）
+- **eltdx 3.3.2→3.3.7**（依赖下界提升，对外部用户属破坏性变更 → MINOR 3.11.0，老板 2026-11-30 裁决）：双环境落地（dev `tradex/.venv` + WorkBuddy 网关 venv，`pip install eltdx==3.3.7` 精确版本）；33 调用路径静态审计 32 存在且签名逐字一致（`transport.push_snapshot` 两版同缺，既存缺陷）；三链路真实回归 13/13（郑州节点 / 逐笔 / 竞价 176 点与审计基线一致）；3.3.7 两修复命中复验通过（`minutes.history` 指定日期不串日 / F10 名称乱码消除）；全量门零漂移（1567 passed / 5 skipped / 36 deselected 与升级前逐字一致）；akshare 冻结 1.20.21 不变（eltdx 运行时零依赖，结构上无连带升级）。tag/Release 未执行，待老板授权
+
 ### Changed（质量卫生批 #63 / #64，2026-11-30）
 - **F401/F841 全仓清零**（#63）：202 处未用 import + 16 处未用局部变量清理（分 tools / data_sources / service+api / tests / legacy 五批独立 commit，单批可回滚，运行时行为零变化）；`scripts/check_pyflakes.py` 扩为 **F821 + F401/F841 三合门**（F401/F841 支持 `# noqa` 书面豁免，兼容 re-export 与故意副作用 import 不裸放过），AGENTS.md / pyproject 口径同步；附带修正 kpl 实时情绪测试的过期快照断言（原钉 2026-11-06 `==32`，实时读数必随交易日漂移，改结构与数量合法性断言）
 - **QI-ARCH-22 `_code6` / `_prefixed_code` 同义收敛**（#64）：删除 `akshare_backup` 两份私有副本，统一改指 `utils/symbol.normalize_code_bare` / `normalize_code_with_prefix`（公共家单点，220 样本等价性零差异）；原 `akshare_fetchers` 兼容 re-export 同步下架，调用方全量改指；行为锁定测试 3→14 例（补 sh/sz/bj 前缀映射、ETF/可转债/北交所特例、大小写与已带前缀形态）
