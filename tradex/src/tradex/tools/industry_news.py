@@ -11,15 +11,12 @@ Tool:
 
 from __future__ import annotations
 
-import json
 import logging
 
 from mcp.server.fastmcp import FastMCP
 
-import pandas as pd
 from ..data_sources import get_router
 from ..data_sources.industry_news_fetchers import list_tracks, get_source_count
-from ..utils.cache import TTL_DAILY, cache
 from ._mcp_serve import mcp_serve
 from ..utils.formatter import df_to_json, error_response
 

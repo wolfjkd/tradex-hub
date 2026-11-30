@@ -15,7 +15,6 @@ import logging
 from mcp.server.fastmcp import FastMCP
 
 from ..data_sources import get_router
-from ..utils.cache import TTL_DAILY, cache
 from ._mcp_serve import mcp_serve
 from ..service import sw_industry_service
 

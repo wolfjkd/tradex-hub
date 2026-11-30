@@ -34,7 +34,6 @@ Data source routing (via SmartRouter, v3.3.0):
 
 from __future__ import annotations
 
-import json
 import logging
 
 from mcp.server.fastmcp import FastMCP
@@ -43,7 +42,7 @@ import pandas as pd
 from ..data_sources import get_router
 from ..utils.cache import TTL_DAILY, TTL_REALTIME, cache
 from ._mcp_serve import mcp_serve
-from ..utils.formatter import df_to_json, error_response
+from ..utils.formatter import df_to_json
 from ..service import news_service
 
 logger = logging.getLogger(__name__)

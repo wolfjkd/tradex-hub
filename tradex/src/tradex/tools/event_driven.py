@@ -19,9 +19,7 @@ import logging
 
 from mcp.server.fastmcp import FastMCP
 
-import pandas as pd
 from ..data_sources import get_router
-from ..utils.cache import TTL_DAILY, cache
 from ..service import event_service
 from ._mcp_serve import mcp_serve
 

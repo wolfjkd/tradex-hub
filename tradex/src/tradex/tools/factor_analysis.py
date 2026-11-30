@@ -17,7 +17,6 @@ Tools (共 2 个):
 from __future__ import annotations
 
 import math
-from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 

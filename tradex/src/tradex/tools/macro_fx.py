@@ -20,7 +20,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from ..data_sources import get_router
-from ..utils.cache import TTL_DAILY, TTL_FINANCIAL, TTL_MACRO, cache
+from ..utils.cache import TTL_DAILY, TTL_MACRO, cache
 from ._mcp_serve import mcp_serve
 from ..utils.formatter import df_to_json, error_response, slim_df
 from ..utils.symbol import get_exchange, normalize_symbol

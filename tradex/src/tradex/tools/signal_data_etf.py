@@ -21,7 +21,7 @@ from mcp.server.fastmcp import FastMCP
 from ..data_sources import get_router
 from ..utils.cache import TTL_DAILY, TTL_REALTIME, cache
 from ._mcp_serve import mcp_serve
-from ..utils.formatter import error_response, dict_to_json
+from ..utils.formatter import dict_to_json
 
 _router = get_router()
 

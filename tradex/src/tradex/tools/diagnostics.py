@@ -21,7 +21,6 @@ from mcp.server.fastmcp import FastMCP
 from ._mcp_serve import mcp_serve
 from ..utils.formatter import dict_to_json, error_response
 from ..utils.cache import cache
-from .registry import ToolRegistry
 
 
 def _get_router():

@@ -26,7 +26,7 @@ from ..service.turnover_service import get_turnover_top
 from ..shortline import drift, store
 from ..shortline.catalog import build_catalog
 from ._mcp_serve import mcp_serve
-from ..utils.formatter import dict_to_json, error_response
+from ..utils.formatter import dict_to_json
 
 
 # （QI-ARCH-02 全量上提 + A⑧ 17 端点收拢，2026-11-19：工具体全部模块级化
