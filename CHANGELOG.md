@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **F401/F841 全仓清零**（#63）：202 处未用 import + 16 处未用局部变量清理（分 tools / data_sources / service+api / tests / legacy 五批独立 commit，单批可回滚，运行时行为零变化）；`scripts/check_pyflakes.py` 扩为 **F821 + F401/F841 三合门**（F401/F841 支持 `# noqa` 书面豁免，兼容 re-export 与故意副作用 import 不裸放过），AGENTS.md / pyproject 口径同步；附带修正 kpl 实时情绪测试的过期快照断言（原钉 2026-11-06 `==32`，实时读数必随交易日漂移，改结构与数量合法性断言）
 - **QI-ARCH-22 `_code6` / `_prefixed_code` 同义收敛**（#64）：删除 `akshare_backup` 两份私有副本，统一改指 `utils/symbol.normalize_code_bare` / `normalize_code_with_prefix`（公共家单点，220 样本等价性零差异）；原 `akshare_fetchers` 兼容 re-export 同步下架，调用方全量改指；行为锁定测试 3→14 例（补 sh/sz/bj 前缀映射、ETF/可转债/北交所特例、大小写与已带前缀形态）
 
+### Changed（FUTBASIS FUTB-00 缓存层新原语，2026-11-30）
+- **缓存内存层新增 `get_stale`「过期旧值可读」旁路读**（commit 858cf87）：`TTLCache.get` 不再在过期时删除条目（保留上次有效值供旁路读，回收交 `cleanup()` 与 LRU 淘汰）；`get_stale` 条目过期也能读到上次有效值，不提升 LRU 顺序、不计 hit/miss；`get` / `get_or_set` / `invalidate` / `size` 对外语义全部不变；文件层不提供 stale 语义（本批 TTL 均 ≤60s）。新增单测 14 例。为 FUTB-03「过期先返旧值 + 后台刷新」提供唯一合法落点（D4：缓存走新原语、不走书面豁免）
+
 ### Added（FUTBASIS FUTB-01 期指升贴水下沉 hub，2026-11-30）
 - **新 MCP 工具 `get_index_futures_basis(view="snapshot")`**（mcp_serve 出口，194→195）：一次返回 IF/IH/IC/IM 四品种主力连续的期货价、现货指数价、基差、升贴水率、年化与剩余天数；此前 hub 只有 `get_futures_news`（新闻），盘后复盘的「期指升贴水」长期标暂缺
 - **7727 扩展行情取数层 `data_sources/cffex_fetchers.py`**：与 7709 客户端完全独立的模块级单例 + 独立互斥锁（单连接共享、协议帧不允许交错）——探活选单主机、`timeout=3s` 硬超时、判死 10s 窗口、失败重建重试 2 次；不注册 SmartRouter，失败一律返回 `None`（缺品种语义）
@@ -29,6 +32,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **端点粒度取单路径聚合**，未照抄看板 `/api/futures/{basis,trend,chain,intraday}` 四路径：D2 验收是 REST +1（89→90），看板四路径属前端契约、由 FUTB-06 的 re-export shim 继续持有，hub 再拆一套等价路径只会多出第二处契约漂移面
 - 错误语义沿硬约定 9：非法 view → 400 + 40001（ValueError 分支）/ service 其余异常 → 502 + 50001；chain 未知品种仍走 200 信封 `{ok: false, reason}`（看板 REST 契约，不在 REST 层改写成 400）
 - 新增测试 16 例：四视图各命中一次对应 service 入口、MCP/REST 双入口同派发、days/product 透传与归一、400/502 错误码、chain 200 契约，以及单路径 + 只依赖 service + 无本地错误 helper + 无缓存层四道结构锁（AST 断言，不咬源码措辞）
+
+### Added（FUTBASIS FUTB-02/03/04 视图补齐与缓存语义，2026-11-30）
+- **`get_index_futures_basis` 补齐 `trend` / `chain` / `intraday` 三视图**（commits 2d2323c、ee13156）：trend = 多日日终基差率序列 + 窗口内年化与分位（days=20/60）；chain = 单品种全挂牌合约明细（rank 为上市以来全史分位，与 trend 窗口分位口径不同，docstring 标注不可互比）；intraday = 当日期货×指数分钟线按 HHMM 对齐的分时基差率（只取两侧交集，缺分钟不补齐不插值；非交易时段空序列是合法答案）。工具计数不变（单工具 195）
+- **7727 取数层补齐期货日 K / 分钟线**（`fetch_futures_daily_points` / `fetch_futures_minute_points`，同一单例与互斥锁），指数侧复用既有 `eltdx_fetchers`
+- **期指缓存改「过期先返旧值 + 单飞后台刷新」+ 网关启动预热**（commit 3bb0f6f）：`utils/stale_cache.py` 三档 TTL（完整 60s / 残缺 15s / 空 5s）经 `get_or_set` 动态落缓存回调表达（不手写 get/set）；同一 key 并发只触发一个后台刷新线程，刷新失败不覆盖旧值；无旧值时请求线程最多等 5s 超时返空态并继续后台拉取；`utils/warmup.py` 随 lifespan 预热快照（pytest / `TRADEX_WARMUP=0` 可跳过）——看板 2026-11-27「30 秒超时」修复成果同源下沉（D4 落地票）
+- 新增测试：views 37 离线 + 2 真连（network 标）、cache 33 离线（上游挂 10s 请求线程 100ms 内返回、并发 10 请求只触发 1 次取数）、intraday 24 离线 + 1 真连（network 标）
+
+### Added（FUTBASIS FUTB-07 双端一致性回归与黄金样本，2026-12-01）
+- **`scripts/check_futures_parity.py`**：一条命令的双端回归——自起 :8021 冒烟口（跑完必停），hub 侧走真实入口 `service.build_view`（不经看板 shim，杜绝自证循环）、看板侧打 REST 四端点，剥 `cache_hit` 与 trend `products[]` 后**三类判**（键集合 / 类型 / 数值，容差 0.01）；intraday 按返回体 `source` 运行时自动分流（看板 DB 采样行是「写入时刻实时快照」，与 hub 分钟线收盘非同一测量 → 采样档改结构严比 + 数量级护栏，其余端点 0.01 严比）
+- **黄金样本永久 fixture `tests/fixtures/futures_basis_golden_20261130.json`**：64 号 §1.4 人工录入 + 双端端点记录三源交叉；只用于离线 fixture（跨日必红已在 `meta` 与用例 docstring 双重声明）；`tests/test_futures_basis_regression.py` 12 例从记录序列**独立重算**分位 / 年化 / 基差率，锁口径不锁快照文本
+- 新增测试 41 例（40 离线 + 1 network 端到端）；两轮真连实跑零差异（2026-11-30 收盘后 8 样本 2238 字段 / 2026-12-01 盘前 804 字段）；全量门 **1799 passed / 5 skipped / 42 deselected**
 
 ### Added（运维自检 #65，2026-11-30）
 - **`scripts/check_mcp_venv.py`**：WorkBuddy 托管 venv 只读自检——pyvenv.cfg（home/executable 悬空，11-28 vendor python 挪位事故形态）/ 关键依赖 import（pypdf·akshare·eltdx·fastapi·mcp·pandas·curl_cffi）/ `tradex.__version__` vs 仓库 VERSION / editable 指向本仓库四类检查；`--probe-http` 追加网关 `/health`（版本+工具数）与 `get_official_sources` 同源 REST 行为探针。升级后四步流程（自检→补包→重启 MCP→探针）固化在脚本 docstring 与 AGENTS.md 指针
