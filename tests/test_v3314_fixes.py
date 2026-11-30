@@ -233,7 +233,8 @@ class TestIndependentBackupSources:
         #           → 159（2026-11-08 接手清偿：+index_valuation 类型 +em_bond_backup 备源）
         #           → 160（2026-11-11 批次B②：+index_constituents csindex_official 主源）
         #           → 161（2026-11-27 OFFSRC-00 P01：+official_disclosure/official_direct）
-        assert len(router.get_registry_report()) == 161
+        #           → 163（2026-11-30 月度金融日历批次：+restricted_release_summary/detail 各 1 注册）
+        assert len(router.get_registry_report()) == 163
 
     def test_unsupported_endpoint_raises(self):
         """备源只覆盖部分 endpoint，其余必须显式报错而非静默返回空。"""
