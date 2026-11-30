@@ -44,10 +44,11 @@ async def get_index_futures_basis(
         - snapshot：count + items[]（id/name/fut_code/fut_price/idx_price/
           basis/basis_pct/annual/days_to_expiry/oi）
         - trend：days + series[]（t 日键 + 四品种日终基差率%）+ products[]
-          （当前 basis_pct/annual/rank/n）
+          （当前 basis_pct/annual/rank/n；rank 为**窗口**内分位，样本 <20
+          返回 50 中性值）
         - chain：ok + id + name + idx_price + rows[]（code/type/expiry/dte/
           fut_price/fut_chg_pct/basis/basis_pct/annual/hist_n/rank/status/
-          action）+ percentiles
+          action）+ percentiles（rank 为合约上市以来全史分位，与 trend 口径不同）
         单品种缺数时该品种字段为 null（不整单失败）。
     """
     view = (view or "snapshot").strip().lower()

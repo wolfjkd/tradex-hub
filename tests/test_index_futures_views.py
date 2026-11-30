@@ -495,6 +495,34 @@ class TestChainView:
         rows = svc.chain_detail("IC")["rows"]
         assert "IC2611" not in [r["code"] for r in rows]
 
+    def test_index_daily_fetched_once_per_call(self, monkeypatch):
+        """同一指数的 260 根日 K 每次调用只取一次（旧实现每个合约各拉一遍）。"""
+        _patch_chain_sources(monkeypatch)
+        inner = eltdx_fetchers.fetch_historical_kline
+        calls: list[str] = []
+
+        def _counting(code: str, period: str = "day", count: int = 100, **kwargs):
+            calls.append(code)
+            return inner(code, period=period, count=count, **kwargs)
+
+        monkeypatch.setattr(eltdx_fetchers, "fetch_historical_kline", _counting)
+        svc.chain_detail("IC")
+        assert calls == ["sh000905"]
+
+    def test_contract_without_history_keeps_row(self, monkeypatch):
+        """新挂牌合约无日 K → 行仍在，hist_n=0 且分位落 50（样本 <20 中性）。"""
+        _patch_chain_sources(monkeypatch)
+        inner = cffex.fetch_futures_daily_points
+        monkeypatch.setattr(
+            cffex,
+            "fetch_futures_daily_points",
+            lambda code, count: [] if code == "IC2701" else inner(code, count),
+        )
+        row = next(r for r in svc.chain_detail("IC")["rows"] if r["code"] == "IC2701")
+        assert row["fut_price"] == 4002.5
+        assert row["hist_n"] == 0
+        assert row["rank"] == 50.0
+
 
 # ════════════════════════════════════════════════════════════════
 # 4. MCP 工具：视图分派

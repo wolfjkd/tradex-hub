@@ -11,8 +11,8 @@
 
 视图（同一工具 `get_index_futures_basis` 的 view 参数）：
 - `snapshot`：四品种当前快照（FUTB-01）
-- `trend`：多日日终基差率序列 + 四品种当前分位/年化（FUTB-02）
-- `chain`：单品种全挂牌合约明细 + 历史分位（FUTB-02）
+- `trend`：多日日终基差率序列 + 四品种当前年化与**窗口**分位（FUTB-02）
+- `chain`：单品种全挂牌合约明细 + **合约全史**分位（FUTB-02）
 - `intraday`：分时（FUTB-04）
 
 分层：本模块不直接碰网络——期货走 `cffex_fetchers`（7727 扩展协议，独立
@@ -247,23 +247,33 @@ def _fut_daily_points(days: int) -> dict[str, list[tuple[int, float]]]:
     return out
 
 
-def _idx_daily_points(days: int) -> dict[str, list[tuple[int, float]]]:
-    """四现货指数日 K 点（7709 标准协议，串行；单品种失败缺线）。"""
+def _idx_kline_points(count: int, symbol: str) -> list[tuple[int, float]]:
+    """现货指数日 K 点（7709 标准协议）：`[(YYYYMMDD, 收盘)]`。
+
+    中文列名解析（与看板同款）：日期取字符串前 8 位数字，收盘 ≤0 剔除。
+    失败由调用方处理（`_idx_daily_points` 按单品种缺线吞掉；chain 视图让异常
+    上抛由 MCP 出口报错，不静默折叠成空链）。
+    """
     from ..data_sources.eltdx_fetchers import fetch_historical_kline
 
+    idx_df = fetch_historical_kline(symbol, period="day", count=count)
+    pts: list[tuple[int, float]] = []
+    if idx_df is not None and hasattr(idx_df, "columns"):
+        for _, row in idx_df.iterrows():
+            d_raw = str(row.get("日期", row.get("date", "")))
+            key = int("".join(ch for ch in d_raw if ch.isdigit())[:8] or 0)
+            close = float(row.get("收盘", row.get("close", 0)) or 0)
+            if key and close > 0:
+                pts.append((key, close))
+    return pts
+
+
+def _idx_daily_points(days: int) -> dict[str, list[tuple[int, float]]]:
+    """四现货指数日 K 点（7709 标准协议，串行；单品种失败缺线）。"""
     out: dict[str, list[tuple[int, float]]] = {}
     for p in PRODUCTS:
         try:
-            idx_df = fetch_historical_kline(p["idx"], period="day", count=days + 10)
-            pts: list[tuple[int, float]] = []
-            if idx_df is not None and hasattr(idx_df, "columns"):
-                for _, row in idx_df.iterrows():
-                    d_raw = str(row.get("日期", row.get("date", "")))
-                    key = int("".join(ch for ch in d_raw if ch.isdigit())[:8] or 0)
-                    close = float(row.get("收盘", row.get("close", 0)) or 0)
-                    if key and close > 0:
-                        pts.append((key, close))
-            out[p["id"]] = pts
+            out[p["id"]] = _idx_kline_points(days + 10, p["idx"])
         except Exception as e:  # noqa: BLE001 - 单品种失败缺线
             logger.warning("多日现货失败 %s: %s", p["idx"], e)
     return out
@@ -275,6 +285,10 @@ def build_trend(days: int) -> dict[str, Any]:
     返回 `days` / `series` / `cached_at` 与看板 `trend()` 逐字同形；
     `products[]` 为本层补充的当前值摘要（年化与当前分位只对**最新一点**成立——
     历史点年化需对应交易日的 dte，看板未定义该口径，不擅自发明）。
+
+    `rank` 的口径是**窗口分位**（当前值在最近 days 个交易日样本中的位置），
+    与 `chain_detail` 的「合约上市以来全史分位」不是同一个口径，两者不可互比；
+    样本 <20 时按 `percentile_rank` 契约返回 50（中性，不冒充分位）。
     """
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="futures-trend") as pool:
         f_fut = pool.submit(_fut_daily_points, days)
@@ -355,25 +369,14 @@ def _delivery_date_of(yymm: int) -> date:
     return next_delivery_date(date(y, m, 1))
 
 
-def _history_basis_pct(fut: str, idx: str) -> tuple[list[float], int]:
+def _history_basis_pct(fut: str, idx_points: list[tuple[int, float]]) -> tuple[list[float], int]:
     """合约上市以来日终基差率序列（合约日 K × 现货日 K 对齐）+ 序列长度。
 
-    看板在此挂了「当日缓存」；本批同步直取（单次调用内每个合约只算一次，
-    无重复拉取），跨请求缓存交 FUTB-03。
+    现货日 K 由调用方**每品种只取一次**后传入（同一指数的 260 根日 K 在缺省
+    实现里会被每个合约各拉一遍，纯属同源重复）。本函数不缓存、不触网取现货。
     """
-    from ..data_sources.eltdx_fetchers import fetch_historical_kline
-
     fut_pts: list[tuple[int, float]] = cffex_fetchers.fetch_futures_daily_points(fut, 260)
-    idx_df = fetch_historical_kline(idx, period="day", count=260)
-    idx_pts: list[tuple[int, float]] = []
-    if idx_df is not None and hasattr(idx_df, "columns"):
-        for _, row in idx_df.iterrows():
-            d_raw = str(row.get("日期", row.get("date", "")))
-            key = int("".join(ch for ch in d_raw if ch.isdigit())[:8] or 0)
-            close = float(row.get("收盘", row.get("close", 0)) or 0)
-            if key and close > 0:
-                idx_pts.append((key, close))
-    series = align_pair_series(fut_pts, idx_pts)
+    series = align_pair_series(fut_pts, idx_points)
     return [v for _, v in series], len(series)
 
 
@@ -391,7 +394,10 @@ def chain_detail(product_id: str, now: date | None = None) -> dict[str, Any]:
     """单品种全挂牌合约明细：合约/类型/到期/剩余/期货/涨跌%/基差/基差率/年化/
     历史分位/状态/操作 + 分位汇总行。
 
-    历史分位口径 V1 = 合约自身上市以来日终基差率分位（看板同款）。
+    历史分位口径 V1 = 合约自身上市以来日终基差率分位（看板同款）；
+    与 trend 视图的 `rank`（**窗口**分位）口径不同，两者不可互比。样本不足
+    20 时 `percentile_rank` 返回 50（中性，看板既定语义）。
+
     未知品种返回 `{"ok": False, "reason": ...}`——这是看板 REST 的既有契约
     （端点原样返回，不改 500），故服务层保留而不抛 ValueError。
 
@@ -413,6 +419,8 @@ def chain_detail(product_id: str, now: date | None = None) -> dict[str, Any]:
             idx_price = float(df.iloc[0].get("最新价") or 0) or None
     except Exception as e:  # noqa: BLE001 - 现货失败 → 基差整列 None，行仍在
         logger.warning("现货指数失败 %s: %s", prod["idx"], e)
+    # 同一指数的历史日 K 只取一次，供全部挂牌合约对齐（避免 N 次同源重复拉取）
+    idx_points = _idx_kline_points(260, prod["idx"])
 
     rows: list[dict[str, Any]] = []
     pct_series_all: list[float] = []
@@ -427,7 +435,7 @@ def chain_detail(product_id: str, now: date | None = None) -> dict[str, Any]:
         prev_close = quote["prev_close"]
         fut_chg_pct = ((f_price - prev_close) / prev_close * 100) if prev_close else None
         basis, pct = basis_of(f_price, idx_price or 0) if idx_price else (None, None)
-        values, n_hist = _history_basis_pct(code, prod["idx"])
+        values, n_hist = _history_basis_pct(code, idx_points)
         rank = percentile_rank(values, pct) if pct is not None else None
         pct_series_all.extend(values)
         months_ahead = (expiry.year - today.year) * 12 + expiry.month - today.month
