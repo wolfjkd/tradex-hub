@@ -4,11 +4,9 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime, timedelta
-from typing import Any
 
 import pandas as pd
 
-from ..utils.cache import cache, TTL_DAILY, TTL_REALTIME
 from .akshare_common import _ak, _prev_quarter_end
 
 logger = logging.getLogger("tradex.akshare")

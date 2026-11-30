@@ -13,11 +13,9 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from datetime import datetime
-from typing import Any
 
 import pandas as pd
 from curl_cffi import requests as curl_requests
@@ -46,12 +44,6 @@ def fetch_cctv_news(
         date = datetime.now().strftime("%Y-%m-%d")
 
     try:
-        # 央视网新闻联播列表接口
-        url = "https://news.cctv.com/2019/07/ga49jm2p3kj4/index.shtml"
-        # 改为对应日期的索引（央视网按日期归档）
-        date_compact = date.replace("-", "")
-        archive_url = f"https://cn.chinadaily.com.cn/a/{date.replace('-', '/')}/day.xml"
-
         # 直接走央视网新闻联播 API
         api_url = "https://news.cctv.com/list/"
         params = {

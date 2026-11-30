@@ -19,11 +19,9 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import re
-from datetime import datetime, timedelta
-from typing import Any
+from datetime import datetime
 
 import pandas as pd
 from curl_cffi import requests as curl_requests

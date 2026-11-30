@@ -15,7 +15,6 @@ baostock 数据源 fetch_fn 包装器（TCP 协议，零鉴权）。
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import pandas as pd
 

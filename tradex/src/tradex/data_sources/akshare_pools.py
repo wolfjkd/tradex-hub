@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
-from ..utils.cache import cache, TTL_DAILY
+from ..utils.cache import cache
 from .akshare_common import _ak
 
 logger = logging.getLogger("tradex.akshare")

@@ -38,7 +38,6 @@ def _fetch_sina_index_amount_today(sym: str):
     # 指数格式: 名称,今开,昨收,现价,最高,最低,买一?,卖一?,成交量(手),成交额(元),...
     # 兼容两侧字段偏移——成交额在成交量之后。
     try:
-        vol_idx = 8
         amt_idx = 9
         amount = float(parts[amt_idx]) if len(parts) > amt_idx else None
         return amount

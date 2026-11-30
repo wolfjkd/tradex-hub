@@ -15,7 +15,6 @@ import re
 import threading
 import time
 
-import pandas as pd
 from curl_cffi import requests as _rq
 
 logger = __import__("logging").getLogger("tradex.em")

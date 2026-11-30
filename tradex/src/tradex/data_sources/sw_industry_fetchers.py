@@ -19,7 +19,6 @@ import io
 import logging
 import threading
 from datetime import datetime
-from typing import Any
 
 import pandas as pd
 from curl_cffi import requests as curl_requests

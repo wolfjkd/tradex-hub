@@ -2,9 +2,7 @@
 from __future__ import annotations
 import calendar
 import logging
-import time
 from datetime import datetime
-from typing import Any
 
 logger = logging.getLogger("tradex.akshare")
 

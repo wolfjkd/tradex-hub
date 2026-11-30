@@ -15,13 +15,10 @@ from __future__ import annotations
 
 import calendar
 import logging
-import time
 from datetime import datetime, timedelta
-from typing import Any
 
 import pandas as pd
 
-from ..utils.cache import cache
 
 # —— QI-ARCH-09 六上游拆分（2026-11-19）：公共层独立 + EM/四池/备源三子模块；
 # 本文件保留 akshare 主族 25 函数 + baidu 主族；下方 re-export 为兼容层
@@ -415,7 +412,6 @@ def fetch_industry_data(
             "Referer": "https://data.eastmoney.com/",
         })
         _st_map = {"行业资金流": "2", "概念资金流": "3", "地域资金流": "1"}
-        _ind_map = {"今日": "0", "5日": "5", "10日": "10"}
         _fs = f"m:90+t:{_st_map.get(sector_type, '2')}"
         _url = "https://push2.eastmoney.com/api/qt/clist/get"
         _params = {

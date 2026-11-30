@@ -21,11 +21,9 @@ import logging
 import os
 import re
 import threading
-import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree as ET
-from typing import Any
 
 import pandas as pd
 
