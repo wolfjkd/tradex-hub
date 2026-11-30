@@ -674,3 +674,39 @@ def clear_cache(day: str | None = None) -> None:
     keys += [cache_key("chain", product=p["id"]) for p in PRODUCTS]
     keys += [cache_key("intraday", day=day)]
     stale_cache.invalidate(*keys)
+
+
+# ── 视图派发（MCP 工具与 REST 端点共用，FUTB-05 / D2）───────────────
+
+# 视图枚举唯一真源。放在 service 而非 tools，是为了守住 routes → service 的
+# 单向分层：REST 端点不得 import tools（tools 会把 mcp.server.fastmcp 拖进
+# API 层）。tools/index_futures.py 以同名别名 re-export 本元组。
+# 新增视图要同步四处——本元组、下方 `build_view` 派发、`cache_key`、`ttl_policy`
+# （漏改 `ttl_policy` 会让新视图落错 TTL 档，FUTB-04 实证）。
+SUPPORTED_VIEWS: tuple[str, ...] = ("snapshot", "trend", "chain", "intraday")
+
+
+def build_view(view: str = "snapshot", days: int = 20, product: str = "IC") -> dict:
+    """视图派发单点（MCP 工具与 REST 端点共用）。
+
+    只做「view → 四个入口」的路由与幂等参数归一（view 去空格小写、product
+    大写），**不含**组装、取数、缓存逻辑——那些在各 `build_*` / 入口函数里。
+    两条入口因此天然同源：同一函数、同一参数、同一份返回体。
+
+    Raises:
+        ValueError: 未知 view（MCP 出口折成 error_response；REST 经
+            `serve_envelope` 折成 400 + 40001）。
+    """
+    view = (view or "snapshot").strip().lower()
+    if view not in SUPPORTED_VIEWS:
+        raise ValueError(f"不支持的 view: {view}（当前支持 {'、'.join(SUPPORTED_VIEWS)}）")
+    if view == "snapshot":
+        return snapshot()
+    if view == "trend":
+        return trend(days)
+    if view == "chain":
+        return chain_detail((product or "IC").strip().upper())
+    if view == "intraday":
+        return intraday()
+    # SUPPORTED_VIEWS 已加新视图但上面派发漏改 → 显式报错，绝不静默回落 snapshot
+    raise ValueError(f"view 尚未实现: {view}")

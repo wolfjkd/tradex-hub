@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **口径层 `service/index_futures_service.py`**：8 个纯函数与看板 `tradex_app/modules/futures_basis.py` 逐字等价（交割日 / 年化 / 基差 / 分位 / 序列对齐 / 状态 / 操作 / 合约类型），四品种映射与 `CFFEX_MARKET=47`（看板自定常量）随常量迁移
 - 新增测试 53 例：8 个纯函数含三处边界（现货 ≤0 返回 (0,0)、交割日当天按 1 天防除零、样本 <20 分位返回 50）、7727 单例/互斥/判死/重试、2026-11-30 收盘黄金样本离线 fixture（容差 0.01）、MCP 注册轨与 view 校验、四品种真连（network 标）
 
+### Added（FUTBASIS FUTB-05 REST 端点，2026-11-30）
+- **新 REST 端点 `GET /api/v1/futures/basis?view=snapshot|trend|chain|intraday`**（serve_envelope 唯一口径），REST 89→90：hub 的 HTTP 入口也能取期指升贴水，7727 链路可直接 curl 调试
+- **双入口同源（D2）**：视图枚举与派发收进 `service/index_futures_service`（`SUPPORTED_VIEWS` / `build_view`），MCP 工具与 REST 端点调的是同一个函数；REST 层只做「参数 → 派发 → 信封」，不组装、不二次取数、不另加缓存层，`data` 段与 MCP 返回体逐字段一致。分层上 routes 只依赖 service（不 import tools，避免把 `mcp.server.fastmcp` 拖进 API 层）
+- **端点粒度取单路径聚合**，未照抄看板 `/api/futures/{basis,trend,chain,intraday}` 四路径：D2 验收是 REST +1（89→90），看板四路径属前端契约、由 FUTB-06 的 re-export shim 继续持有，hub 再拆一套等价路径只会多出第二处契约漂移面
+- 错误语义沿硬约定 9：非法 view → 400 + 40001（ValueError 分支）/ service 其余异常 → 502 + 50001；chain 未知品种仍走 200 信封 `{ok: false, reason}`（看板 REST 契约，不在 REST 层改写成 400）
+- 新增测试 16 例：四视图各命中一次对应 service 入口、MCP/REST 双入口同派发、days/product 透传与归一、400/502 错误码、chain 200 契约，以及单路径 + 只依赖 service + 无本地错误 helper + 无缓存层四道结构锁（AST 断言，不咬源码措辞）
+
 ### Added（运维自检 #65，2026-11-30）
 - **`scripts/check_mcp_venv.py`**：WorkBuddy 托管 venv 只读自检——pyvenv.cfg（home/executable 悬空，11-28 vendor python 挪位事故形态）/ 关键依赖 import（pypdf·akshare·eltdx·fastapi·mcp·pandas·curl_cffi）/ `tradex.__version__` vs 仓库 VERSION / editable 指向本仓库四类检查；`--probe-http` 追加网关 `/health`（版本+工具数）与 `get_official_sources` 同源 REST 行为探针。升级后四步流程（自检→补包→重启 MCP→探针）固化在脚本 docstring 与 AGENTS.md 指针
 

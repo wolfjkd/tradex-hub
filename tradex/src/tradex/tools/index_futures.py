@@ -24,10 +24,13 @@ from mcp.server.fastmcp import FastMCP
 from ..service import index_futures_service
 from ._mcp_serve import mcp_serve
 
-# 视图扩展位：新增视图要同步四处——本元组、下方 `_build` 派发、service 的
+# 视图枚举唯一真源在 service（`index_futures_service.SUPPORTED_VIEWS`），派发单点
+# 也在那里（`build_view`）——MCP 工具与 REST 端点调的是同一个函数（FUTB-05 / D2
+# 双入口同源）。此处保留同名别名供 MCP 侧引用；**不要**在本文件另建一份枚举。
+# 视图扩展位：新增视图要同步四处——service 的 `SUPPORTED_VIEWS`、`build_view` 派发、
 # `cache_key` 与 `ttl_policy`（漏改 ttl_policy 会让新视图落错 TTL 档，FUTB-04 实证）。
 # 未知 view 仍走 ValueError。
-SUPPORTED_VIEWS: tuple[str, ...] = ("snapshot", "trend", "chain", "intraday")
+SUPPORTED_VIEWS: tuple[str, ...] = index_futures_service.SUPPORTED_VIEWS
 
 
 async def get_index_futures_basis(
@@ -65,27 +68,14 @@ async def get_index_futures_basis(
         是过期旧值（后台正在刷新）；loading=true 无旧值且等满 5s（后台继续拉）；
         cached_at 为数据构建时刻。刷新失败且无旧值时附 error 字段（空态 + 原因）。
     """
-    view = (view or "snapshot").strip().lower()
-
-    def _build() -> dict:
-        if view not in SUPPORTED_VIEWS:
-            raise ValueError(
-                f"不支持的 view: {view}（当前支持 {'、'.join(SUPPORTED_VIEWS)}）"
-            )
-        if view == "trend":
-            return index_futures_service.trend(days)
-        if view == "chain":
-            return index_futures_service.chain_detail((product or "IC").strip().upper())
-        if view == "intraday":
-            return index_futures_service.intraday()
-        return index_futures_service.snapshot()
-
+    # 视图归一与派发在 `build_view` 单点完成（REST 端点共用同一函数，D2 同源），
+    # 本函数只负责 MCP 出口形态。
     # 出口仍走 mcp_serve 单点直出（出口形态护栏 `check_exit_shapes.py` 只认这一形态，
     # 换 asyncio.to_thread 包裹会被判成「手写出口」→ 需改护栏或新增豁免行，均不在
     # 本票边界内）。冷启等待上限 5s 由 FIRST_WAIT_SEC 兜住，且网关启动预热后首调即命中。
     return mcp_serve(
         "get_index_futures_basis",
-        _build,
+        lambda: index_futures_service.build_view(view, days, product),
         f"获取股指期货升贴水失败 ({view})",
         value_error_detail="参数错误",
     )

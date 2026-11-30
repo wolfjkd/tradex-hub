@@ -12,6 +12,7 @@
 - write.py     /api/v1/write/*
 - metrics.py   /api/v1/metrics/* + /metrics
 - dashboard.py /dashboard
+- futures.py   /api/v1/futures/*（股指期货升贴水，FUTB-05）
 
 聚合模式：本模块对外暴露一个聚合 router，把各子路由文件 include 进来。
 各子路由文件自带 prefix（如 /market），http_server.py 挂载时统一加 /api/v1。
@@ -127,3 +128,9 @@ router.include_router(_kpl_routes.router)
 from . import official as _official_routes  # noqa: E402
 
 router.include_router(_official_routes.router)
+
+# FUTB-05（2026-11-30）：股指期货升贴水端点（/futures/basis，单路径聚合四视图；
+# 与 MCP get_index_futures_basis 共用 service/index_futures_service.build_view，D2 同源）
+from . import futures as _futures_routes  # noqa: E402
+
+router.include_router(_futures_routes.router)

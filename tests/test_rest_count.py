@@ -32,5 +32,5 @@ def _rest_path_count() -> int:
 
 class TestRestEndpointCount:
     def test_rest_endpoint_count(self):
-        """REST 端点数护栏：89（2026-11-30 月度金融日历批次 +4：/news/macro-calendar、/news/financial-calendar、/event/restricted-release、/event/restricted-release-detail）。"""
-        assert _rest_path_count() == 89
+        """REST 端点数护栏：90（2026-11-30 FUTB-05 期指升贴水 +1：`/futures/basis` 单路径聚合四视图）。"""
+        assert _rest_path_count() == 90
