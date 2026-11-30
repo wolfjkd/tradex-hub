@@ -155,7 +155,7 @@ class TestIndexConstituentsLive:
 class TestIndexConstituentsService:
     def test_service_wraps_router_records(self):
         """service.get_index_constituents：路由结果 → records 包装（裁决① 暴露链）。"""
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         import pandas as pd
 

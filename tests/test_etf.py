@@ -2,9 +2,8 @@
 ETF 数据模块测试。
 """
 
-import pytest
 import pandas as pd
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from astock_signals.etf import get_etf_realtime, get_etf_kline, get_etf_list
 

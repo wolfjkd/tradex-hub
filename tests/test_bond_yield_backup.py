@@ -16,15 +16,12 @@ import pytest
 class TestChinabondGuard:
     def test_html_shell_raises(self):
         """read_html 拿到全 NaN 空壳必须抛出，不返回假数据。"""
-        import io
-
         from tradex.data_sources.macro_official_fetchers import (
             fetch_chinabond_yield_curve,
         )
 
         # 模拟改版后的 JS 填充页面：表格骨架在、数值全空
         shell_html = "<table><tr><th>颜色</th><th>收益率(%)</th></tr><tr><td></td><td></td></tr></table>"
-        fake_resp = pd.read_html(io.StringIO(shell_html))[0]
 
         class FakeResp:
             text = shell_html
@@ -45,7 +42,6 @@ class TestChinabondGuard:
 
     def test_valid_html_table_still_works(self):
         """非空壳的合法 HTML 表格仍正常返回（不误伤）。"""
-        import io
 
         from tradex.data_sources.macro_official_fetchers import (
             fetch_chinabond_yield_curve,

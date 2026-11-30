@@ -8,7 +8,6 @@ PidType 只收 1~5（0 报 1020），"全量" 由 fetcher 循环 1~5 拼接。
 真实接口冒烟标注 network，单独跑。
 """
 
-import pandas as pd
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -292,7 +291,10 @@ class TestKplNetworkSmoke:
         from tradex.data_sources.kpl_fetchers import fetch_kpl_sentiment
 
         out = fetch_kpl_sentiment()
-        assert out.get("limit_up") == 32  # 2026-11-06 与东财口径一致
+        # HomeDingPan 是实时读数（无日期参数）：只断言结构与数量合法，
+        # 不钉某日固定值（原 ==32 是 2026-11-06 快照，交易日漂移后必红）
+        assert isinstance(out.get("limit_up"), int)
+        assert out["limit_up"] >= 0
 
     def test_real_boards(self):
         from tradex.data_sources.kpl_fetchers import fetch_kpl_boards

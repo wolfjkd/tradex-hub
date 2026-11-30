@@ -3,10 +3,9 @@
 """
 
 import pytest
-import time
 from unittest.mock import MagicMock
 
-from astock_signals.smart_router import SmartRouter, SourceHealth, get_router
+from astock_signals.smart_router import SmartRouter, SourceHealth
 
 
 class TestSourceHealth:

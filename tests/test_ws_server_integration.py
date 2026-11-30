@@ -14,8 +14,6 @@ WsServer 集成测试 — 验证 WebSocket 推送服务器逻辑 + config 配置
 
 import os
 import sys
-import asyncio
-import json
 from unittest.mock import MagicMock, AsyncMock
 
 import pytest
@@ -220,7 +218,6 @@ class TestMainIntegration:
         monkeypatch.setattr(__main__, "_start_ws_server", spy_start)
 
         # mock mcp.run 避免实际启动 MCP 服务器
-        mock_mcp = MagicMock()
         monkeypatch.setattr(__main__, "_start_ws_server", spy_start)
 
         # 验证 _start_ws_server 不被调用
@@ -264,7 +261,6 @@ class TestMainIntegration:
 
         # mock get_ws_server 抛异常（模拟 websockets 未安装）
         import astock_signals.ws_server as ws_mod
-        original_get = ws_mod.get_ws_server
 
         def failing_get_ws_server(host, port, token):
             raise ImportError("websockets not installed")

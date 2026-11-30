@@ -191,7 +191,6 @@ class TestFetchWencaiQuery:
         """网关返回非 0 状态码 → RuntimeError（含 -302 缺参/风控拒绝）。"""
         from tradex.data_sources.wencai_fetchers import fetch_wencai_query
 
-        bad = {"status_code": -302, "status_msg": "缺少必要参数", "data": {}}
         with patch(
             "tradex.data_sources.wencai_fetchers._get_hexin_v",
             return_value="tok",
@@ -251,7 +250,6 @@ class TestRshUnlock:
         session = MagicMock()
         session.post.side_effect = fake_post
         _wencai_wap_request(session, "tok", "涨停", "stock", page=1)
-        import uuid as _uuid
         assert len(captured.get("rsh", "")) == 32  # uuid4().hex
         assert captured.get("perpage") == "100"
 

@@ -8,7 +8,6 @@ signal_data.py MCP 工具注册测试（v3.0.0 拆分后）。
 """
 
 import os
-import pytest
 import ast
 
 # 项目根目录（tests 的上两级）

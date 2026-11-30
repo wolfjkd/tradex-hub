@@ -7,7 +7,7 @@
 - check_readme_counts.main()        → 0 计数一致（MCP/REST/注册/类型）
 - check_changelog_claims.main()     → 0 措辞与 git log 一致
 - check_undeclared_imports.main()   → 0 import×声明比对全过（2026-11-14 Issue #2 护栏）
-- check_pyflakes.main()             → 0 全仓零 F821 未定义名（2026-11-22 QI-RETRO-03 护栏）
+- check_pyflakes.main()             → 0 全仓零告警：F821 未定义名 + F401/F841（2026-11-22 QI-RETRO-03 护栏，2026-11-30 #63 扩门）
 - check_exit_shapes.main()          → 0 MCP 出口形态 × EXEMPTIONS 表一一致（2026-11-22 QI-RETRO-02 护栏）
 - REST 端点数断言另见 tests/test_rest_count.py（独立更快）
 """
@@ -43,7 +43,7 @@ class TestGuardChecksMain:
     def test_pyflakes_undefined_names(self):
         from check_pyflakes import main
 
-        assert main() == 0, "存在 F821 未定义名（NameError 级编程错误，QI-BUG-01 教训）——补 import 或修正引用，不带病挂门"
+        assert main() == 0, "存在 F821 未定义名或 F401/F841 卫生债（NameError 级零容忍；F401/F841 可用 # noqa 书面豁免）——不带病挂门"
 
     def test_exit_shapes(self):
         from check_exit_shapes import main

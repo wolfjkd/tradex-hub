@@ -4,9 +4,7 @@
 这些模块深度依赖网络请求，这里用可mock的部分来拉覆盖率。
 """
 
-import pytest
-import pandas as pd
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 
 class TestLockupModule:

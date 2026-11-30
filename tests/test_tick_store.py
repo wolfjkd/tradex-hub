@@ -2,8 +2,6 @@
 Tick 存储引擎测试。
 """
 
-import pytest
-import pandas as pd
 
 from astock_signals.tick_store import TickStore
 

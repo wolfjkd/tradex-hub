@@ -20,7 +20,6 @@ import math
 import os
 import sys
 
-import pytest
 
 # ── 路径设置 ──────────────────────────────────────────────────
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

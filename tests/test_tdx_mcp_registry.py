@@ -94,10 +94,8 @@ class TestNonExclusiveAutoDegrade:
     """无 token 时 route 自动降级（拍板 #4 非独占 + 自动降级）。"""
 
     def test_realtime_no_token_falls_to_akshare(self, monkeypatch):
-        router = get_router()
         # 清掉 eltdx 与 tdx_mcp 的真实实现，改用受控桩测「tdx_mcp 失败 → 降级到下一个可用源」
         # 这里不依赖 eltdx 真实网络：直接跳过注册，构造最小 3 层链
-        router = get_router()
         from astock_signals.smart_router import SmartRouter
 
         r = SmartRouter()

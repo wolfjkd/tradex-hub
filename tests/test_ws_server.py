@@ -3,8 +3,6 @@ WebSocket 服务器测试。
 """
 
 import pytest
-import asyncio
-from unittest.mock import MagicMock, AsyncMock, patch
 
 from astock_signals.ws_server import WsServer
 

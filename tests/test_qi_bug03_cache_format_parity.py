@@ -25,7 +25,6 @@ import sys
 import types
 
 import pandas as pd
-import pytest
 
 from tradex.tools import analysis_engine, signal_data_base, signal_data_board, signal_data_cb, signal_data_etf, signal_data_flow
 

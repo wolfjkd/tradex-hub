@@ -22,7 +22,6 @@ import sqlite3
 import asyncio
 from unittest.mock import MagicMock
 
-import pytest
 
 from astock_signals.tick_store import TickStore
 
@@ -76,13 +75,13 @@ class TestTickStoreInit:
     def test_init_creates_sqlite_db(self, tmp_path):
         """初始化后在指定路径创建 SQLite 数据库文件。"""
         db_path = str(tmp_path / "test_tick.db")
-        store = TickStore(db_path=db_path)
+        TickStore(db_path=db_path)
         assert os.path.exists(db_path)
 
     def test_init_creates_meta_table(self, tmp_path):
         """初始化后 _tick_meta 表存在。"""
         db_path = str(tmp_path / "test_tick.db")
-        store = TickStore(db_path=db_path)
+        TickStore(db_path=db_path)
         conn = sqlite3.connect(db_path)
         tables = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='_tick_meta'"

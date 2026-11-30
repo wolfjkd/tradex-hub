@@ -2,7 +2,6 @@
 astock_signals 包导入和版本测试。
 """
 
-import pytest
 
 
 class TestAstockSignalsInit:

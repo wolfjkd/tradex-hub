@@ -13,7 +13,6 @@ HTTP 网关回归测试（v3.3.12 引入）。
 运行方式：pytest tests/test_http_server.py -v
 """
 
-import pytest
 
 
 def _build():

@@ -16,7 +16,6 @@ tdx_mcp 的「恰好贡献 3 个」断言保留 AST 口径（工具体尚未上�
 import ast
 import os
 
-import pytest
 from mcp.server.fastmcp import FastMCP
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

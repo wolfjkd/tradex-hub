@@ -78,7 +78,7 @@ class TestTradeDatesCacheDailyRefresh:
         from tradex.data_sources import akshare_pools as akf  # 真身随 A⑨ 迁 pools
 
         today = akf.datetime.now()
-        stale_key = _seed(365, [f"{today.year - 1}0601"])
+        _seed(365, [f"{today.year - 1}0601"])
         fake = MagicMock()
         fake.tool_trade_date_hist_sina.return_value = _calendar([today.year])
         with patch.object(akf, "_ak", return_value=fake):

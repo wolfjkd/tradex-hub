@@ -5,7 +5,6 @@ MCP：kpl.py 注册 4 工具、FastMCP discover 后工具总数 190。
 REST：/api/v1/kpl/* 四端点挂载 + Envelope 包裹 + 数据源未注册时 502 降级。
 """
 
-import pytest
 from unittest.mock import patch
 
 

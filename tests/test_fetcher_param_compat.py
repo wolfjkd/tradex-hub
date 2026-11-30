@@ -151,7 +151,7 @@ class TestAkshareFetcherParamCompat:
         with patch.object(akshare_fetchers, "_ak") as mock_ak:
             mock_ak.return_value.stock_zh_a_hist.return_value = fake_df
             # 用 code= 调用（eltdx_data.py 的调用方式）
-            result = akshare_fetchers.fetch_historical_kline(code="600519")
+            akshare_fetchers.fetch_historical_kline(code="600519")
             # 验证 akshare 收到的 symbol 是 600519
             call_kwargs = mock_ak.return_value.stock_zh_a_hist.call_args[1]
             assert call_kwargs["symbol"] == "600519"

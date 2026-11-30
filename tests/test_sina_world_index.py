@@ -121,7 +121,7 @@ class TestThreeSourceSchemaConsistency:
     def test_all_three_sources_expose_time(self):
         import pandas as pd
 
-        from tradex.data_sources import akshare_fetchers, dzh_fetchers, sina_fetchers
+        from tradex.data_sources import dzh_fetchers, sina_fetchers
 
         # znb：time = 抓取时刻
         with patch.object(sina_fetchers, "curl_requests") as mock_req:

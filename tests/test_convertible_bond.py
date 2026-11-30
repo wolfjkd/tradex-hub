@@ -2,9 +2,8 @@
 可转债数据模块测试。
 """
 
-import pytest
 import pandas as pd
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from astock_signals.convertible_bond import (
     get_cb_realtime,

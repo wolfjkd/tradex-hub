@@ -12,7 +12,6 @@ from tradex.service import event_service
 from tradex.tools.event_driven import (
     get_earnings_forecast,
     get_holder_trades,
-    get_institution_survey,
 )
 
 
