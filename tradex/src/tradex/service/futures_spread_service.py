@@ -1,9 +1,21 @@
-"""跨品种价差日 K 数据通道（SPREAD-01 循迹弹，2026-12-01）。
+"""跨品种价差日 K 数据通道 + 口径纯函数（SPREAD-01/02，2026-12-01）。
 
-本模块是整条价差链的第一发循迹弹：**只做数据通道层**——四品种（IF/IH/IC/IM）
-主连日 K 的「主源 + 双备用源」降级取数，让后续工单（口径合成 / 统计 / 落库 /
-REST / 前端）能拿到可靠输入。不做口径、不做落库、不做端点缓存（端点缓存随
-REST 工单按拍板⑥三档 TTL 落地，硬约定 7 届时统一走 `stale_cache`）。
+SPREAD-01（数据通道层）：四品种（IF/IH/IC/IM）主连日 K 的「主源 + 双备用源」
+降级取数，让后续工单能拿到可靠输入。
+
+SPREAD-02（口径纯函数 + 落库编排）：**口径单一位置**（SPEC 硬约定——杜绝第二份
+口径）：
+  - `normalize_pair`：pair 按品种固定序（IF<IH<IC<IM，承 PRODUCTS 表序）归一化；
+  - `synthesize_spread_bar` / `synthesize_spread_bars`：价差日 K 合成，防倒挂
+    公式自便携版 `build_data.py` **逐字移植**：
+      开 = A开−B开；收 = A收−B收；
+      高 = max(A高−B高, 开, 收)；低 = min(A低−B低, 开, 收)；逐字段 round(…, 1)；
+  - `compute_spread_stats`：统计口径（便携版同源，样本 stdev / round 1）：
+      全历史 mean/std；±1σ 带；年化波动 = 价差日变动样本 stdev × √244；
+      MA20/60/250 序列（窗口不足 → None 诚实缺省）；20/80 分位与当前分位；
+      近 244 日滚动 mean/std 序列（SPEC 拍板①双轨之滚动轨）；
+  - `sync_pair_daily`：两腿取数 → 合成 → `futures_spread_store` append-only 落库
+    （键 pair+trade_date，追加前 .bak，重跑幂等）——首次建库一次性全史导入。
 
 双源容灾口径（SPEC 拍板 14，降级与重试承自便携版 `update.py`）：
   主源 TdxQuant 7727（`cffex_fetchers.fetch_futures_daily_bars`）
@@ -20,16 +32,33 @@ REST 工单按拍板⑥三档 TTL 落地，硬约定 7 届时统一走 `stale_ca
 from __future__ import annotations
 
 import logging
+import math
+import statistics
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from ..data_sources import cffex_fetchers, futures_daily_backup
+from . import futures_spread_store
 from .index_futures_service import PRODUCTS
 
 logger = logging.getLogger("tradex.futures_spread")
 
+_CN_TZ = ZoneInfo("Asia/Shanghai")
+
 # 品种单一真源沿用期指升贴水服务（id / name / 主连代码同表，不复制映射）
 
 _DEFAULT_COUNT = 250
+
+# 全史请求根数：7727 协议 count 走 uint16（实测 100000 报 'H' format 越界，
+# 2026-12-01），取 65535 内安全值；日频股指期货全史（IF 2010 上市）约 4 千根，
+# 65000 即全史语义上限。sync 的 count=0 在此译值后进取数链。
+_FULL_COUNT = 65_000
+
+_ROLLING_WINDOW = 244  # 滚动统计窗口（SPEC 拍板①：近 244 日滚动轨）
+
+# pair 固定序 = PRODUCTS 表序（IF<IH<IC<IM），品种单一真源的序即口径
+_PAIR_ORDER = {p["id"]: i for i, p in enumerate(PRODUCTS)}
 
 
 def daily_bars(product_id: str, count: int = _DEFAULT_COUNT) -> dict[str, Any]:
@@ -82,4 +111,267 @@ def _ok(prod: dict[str, str], source: str, bars: list[dict]) -> dict[str, Any]:
         "name": prod["name"],
         "source": source,
         "bars": bars,
+    }
+
+
+# ── SPREAD-02：口径纯函数（单一位置纪律，便携版逐字移植）──────────────
+
+
+def normalize_pair(pair: str) -> str:
+    """pair 归一化为固定序 ``<A>-<B>``（A、B ∈ IF/IH/IC/IM，A 序在前）。
+
+    固定序承 `index_futures_service.PRODUCTS` 表序（IF<IH<IC<IM）——品种真源
+    的序即 pair 的序，不另起第二份映射。非法输入（品种未知 / 格式不对 / 两腿
+    相同）抛 ValueError，由调用方转错误对象（REST 层 400 先例）。
+    """
+    raw = str(pair).strip().upper().replace("_", "-")
+    parts = [s.strip() for s in raw.split("-")]
+    if len(parts) != 2 or any(p not in _PAIR_ORDER for p in parts):
+        known = "<".join(_PAIR_ORDER)
+        raise ValueError(f"未知组合 {pair}（格式 <A>-<B>，品种限 {known}）")
+    a, b = parts
+    if a == b:
+        raise ValueError(f"组合两腿相同 {pair}（价差需两个不同品种）")
+    if _PAIR_ORDER[a] > _PAIR_ORDER[b]:
+        a, b = b, a
+    return f"{a}-{b}"
+
+
+def synthesize_spread_bar(a: dict, b: dict) -> dict[str, float | int]:
+    """单日价差合成（防倒挂公式，便携版 ``build_data.py`` 逐字移植）。
+
+    开 = A开−B开；收 = A收−B收；高 = max(A高−B高, 开, 收)；
+    低 = min(A低−B低, 开, 收)；逐字段 round(…, 1)。附带两腿收盘
+    （a_close/b_close，涨跌停封板标记的后续原料，口径同便携版 bars 尾列）。
+    """
+    o = round(float(a["open"]) - float(b["open"]), 1)
+    c = round(float(a["close"]) - float(b["close"]), 1)
+    h = max(round(float(a["high"]) - float(b["high"]), 1), o, c)
+    l = min(round(float(a["low"]) - float(b["low"]), 1), o, c)
+    return {
+        "date": int(a["date"]),
+        "open": o, "high": h, "low": l, "close": c,
+        "a_close": round(float(a["close"]), 1),
+        "b_close": round(float(b["close"]), 1),
+    }
+
+
+def synthesize_spread_bars(a_bars: list[dict], b_bars: list[dict]) -> list[dict]:
+    """两腿日 K → 价差日 K 序列：只取共同交易日，输出按日期升序。
+
+    任一腿缺某交易日即整日剔除（价差合成不允许缺腿），与便携版
+    ``set(ic) & set(im)`` 口径一致。
+    """
+    by_date = {int(b["date"]): b for b in b_bars}
+    out: list[dict] = []
+    for a in sorted(a_bars, key=lambda x: int(x["date"])):
+        b = by_date.get(int(a["date"]))
+        if b is not None:
+            out.append(synthesize_spread_bar(a, b))
+    return out
+
+
+def _ma_series(closes: list[float], window: int) -> list[float | None]:
+    """MA 序列（与输入对齐；窗口不满 → None 诚实缺省，不伪造成 0）。"""
+    out: list[float | None] = []
+    for i in range(len(closes)):
+        if i + 1 < window:
+            out.append(None)
+        else:
+            out.append(round(sum(closes[i + 1 - window:i + 1]) / window, 1))
+    return out
+
+
+def _rolling_band_series(
+    closes: list[float], window: int
+) -> dict[str, list[float | None]]:
+    """滚动 mean/std/±1σ 序列（首个满窗口起算，此前 None；样本 stdev）。"""
+    n = len(closes)
+    mean: list[float | None] = [None] * n
+    std: list[float | None] = [None] * n
+    upper: list[float | None] = [None] * n
+    lower: list[float | None] = [None] * n
+    for i in range(window - 1, n):
+        win = closes[i + 1 - window:i + 1]
+        m = sum(win) / window
+        s = statistics.stdev(win)
+        mean[i] = round(m, 1)
+        std[i] = round(s, 1)
+        upper[i] = round(m + s, 1)
+        lower[i] = round(m - s, 1)
+    return {"window": int(window), "mean": mean, "std": std,
+            "upper": upper, "lower": lower}
+
+
+def compute_spread_stats(
+    bars: list[dict], rolling_window: int = _ROLLING_WINDOW
+) -> dict[str, Any]:
+    """价差统计口径（便携版 ``build_data.py`` 统计段同源，样本 stdev / round 1）。
+
+    - 全历史 mean / std；±1σ 带 ``band = {mean, upper, lower}``（全历史轨）；
+    - 年化波动 ``vol`` = 价差日变动（round 1 后）样本 stdev × √244；
+    - MA20/60/250：与 bars 对齐的**序列**（窗口不足 → None）；
+    - 20/80 分位（便携版取法 ``sorted(close)[int(n×0.2)]``）与当前分位
+      ``pct_now``（≤最新收盘的历史占比 %，分母含当日）；
+    - ``rolling``：近 `rolling_window` 日滚动 mean/std/±1σ 序列
+      （SPEC 拍板①双轨之滚动轨，便携版无此轨、无便携对照）。
+
+    空输入 / 样本不足（std 需 ≥2、vol 需 ≥3）→ 对应值 None 的诚实空态。
+    """
+    closes = [float(b["close"]) for b in bars]
+    n = len(closes)
+    empty_rolling: dict[str, Any] = {
+        "window": int(rolling_window), "mean": [], "std": [], "upper": [], "lower": [],
+    }
+    if n == 0:
+        return {"n": 0, "start": None, "end": None, "last": None, "mean": None,
+                "std": None, "band": None, "vol": None, "ma20": [], "ma60": [],
+                "ma250": [], "p20": None, "p80": None, "pct_now": None,
+                "rolling": empty_rolling}
+
+    diffs = [round(closes[i] - closes[i - 1], 1) for i in range(1, n)]
+    mean_raw = sum(closes) / n
+    std_raw = statistics.stdev(closes) if n >= 2 else None
+    band = None
+    if std_raw is not None:
+        band = {"mean": round(mean_raw, 1), "upper": round(mean_raw + std_raw, 1),
+                "lower": round(mean_raw - std_raw, 1)}
+    vol = round(statistics.stdev(diffs) * math.sqrt(244), 1) if len(diffs) >= 2 else None
+
+    return {
+        "n": n,
+        "start": int(bars[0]["date"]),
+        "end": int(bars[-1]["date"]),
+        "last": closes[-1],
+        "mean": round(mean_raw, 1),
+        "std": round(std_raw, 1) if std_raw is not None else None,
+        "band": band,
+        "vol": vol,
+        "ma20": _ma_series(closes, 20),
+        "ma60": _ma_series(closes, 60),
+        "ma250": _ma_series(closes, 250),
+        # 分位取法逐字移植便携版：sorted(close)[int(n×0.2)]
+        "p20": round(sorted(closes)[int(n * 0.2)], 1),
+        "p80": round(sorted(closes)[int(n * 0.8)], 1),
+        "pct_now": round(
+            sum(1 for x in closes if x <= closes[-1]) / n * 100, 1),
+        "rolling": _rolling_band_series(closes, int(rolling_window)),
+    }
+
+
+# ── SPREAD-02：首次建库同步编排 ──────────────────────────────────
+
+
+def _drop_unsettled_today(
+    bars: list[dict], now: datetime | None = None
+) -> list[dict]:
+    """剔除未定稿的当日 bar（append-only 语义守卫）。
+
+    价差落库是 append-only——盘中写入的当日 bar 只是半程快照，收盘/结算后
+    还会变，而库**永不改写历史行**，一旦写入坏数据永久不可修正。故默认只
+    放行「北京时间的昨天及更早」的 bar；当日 bar 需当前时间 ≥ 当日 16:00
+    （收盘 15:00 + 结算数据落定缓冲）才视为定稿。
+    """
+    now = now or datetime.now(_CN_TZ)
+    if now.hour >= 16:
+        return bars
+    today = int(now.strftime("%Y%m%d"))
+    return [b for b in bars if int(b["date"]) < today]
+
+
+def _leg_from_daily_bars(pid: str, n: int) -> tuple[list[dict], str]:
+    """限根数取腿（`daily_bars` 薄封装，返回 `(bars, source)` / 失败 `([], reason)`）。"""
+    r = daily_bars(pid, n)
+    if not r.get("ok"):
+        return [], str(r.get("reason") or "")
+    return list(r.get("bars") or []), str(r.get("source") or "")
+
+
+def _full_history_leg(pid: str) -> tuple[list[dict], str]:
+    """全史取数：TQ 最近段 + 备源回补更早历史（返回 `(bars, source)`）。
+
+    7727 通道单次有根数上限（实测 2026-12-01 count=65000 只回 700 根），全史
+    建库不能只靠主源——TQ 成功后再用新浪/东财备源（本就回全史）回补**早于 TQ
+    首日**的区段（重叠区以 TQ 为准，不混源改写）；备源失败不致命（诚实降级为
+    仅 TQ 覆盖段）。备源路径本就回全史时直接返回。
+    """
+    r = daily_bars(pid, _FULL_COUNT)
+    if not r.get("ok"):
+        return [], str(r.get("reason") or "")
+    bars: list[dict] = list(r.get("bars") or [])
+    source = str(r.get("source") or "")
+    if source != "tq" or not bars:
+        return bars, source  # 备源单源即全史
+    for name, fetch in (
+        ("sina", futures_daily_backup.fetch_sina_futures_daily),
+        ("eastmoney", futures_daily_backup.fetch_em_futures_daily),
+    ):
+        try:
+            older = fetch(pid)
+        except Exception as exc:  # noqa: BLE001 - 回补失败不致命，下一备源续
+            logger.warning("全史回补失败 %s: %s", pid, exc)
+            continue
+        if older:
+            have_min = min(int(b["date"]) for b in bars)
+            back = [b for b in older if int(b["date"]) < have_min]
+            if back:
+                bars = sorted(back + bars, key=lambda b: int(b["date"]))
+                source = f"tq+{name}"
+            break
+    return bars, source
+
+
+def sync_pair_daily(pair: str, count: int = 0, include_today: bool = False) -> dict[str, Any]:
+    """两腿取数 → 价差合成 → append-only 落库（首次建库一次性全史导入）。
+
+    Args:
+        pair: 组合（``IC-IM`` 等，内部归一化为固定序）。
+        count: 每腿请求根数；默认 0 = 全史（内部译成 `_FULL_COUNT` 大数再进
+        取数链——7727 上游拒绝 count<=0；落库幂等由 store 兜底，重跑零副作用）。
+        include_today: 强制放行当日 bar（仅限明确知晓当日已定稿的调用方；
+        默认剔除未定稿当日 bar——append-only 下写坏即永久，宁缺勿错）。
+
+    Returns:
+        成功 ``{ok, pair, added, skipped, total, source, backed_up, bak}``；
+        失败 ``{ok: False, reason}``（pair 非法 / 任一腿三源全失败 / 零共同
+        交易日）——不抛裸异常、不落半截数据。
+    """
+    try:
+        norm = normalize_pair(pair)
+    except ValueError as exc:
+        return {"ok": False, "pair": str(pair), "reason": str(exc)}
+    a_id, b_id = norm.split("-")
+    n = int(count) if count and int(count) > 0 else _FULL_COUNT
+
+    legs: dict[str, tuple[list[dict], str]] = {}
+    for leg, pid in (("A", a_id), ("B", b_id)):
+        bars_leg, src = (_full_history_leg(pid) if n >= _FULL_COUNT
+                         else _leg_from_daily_bars(pid, n))
+        if not bars_leg:
+            reason = f"{leg}腿 {pid} 取数失败：{src or '无数据'}"
+            return {"ok": False, "pair": norm, "reason": reason}
+        legs[pid] = (bars_leg, src)
+
+    a_bars, a_src = legs[a_id]
+    b_bars, b_src = legs[b_id]
+    bars = synthesize_spread_bars(a_bars, b_bars)
+    if not bars:
+        return {"ok": False, "pair": norm, "reason": "两腿无共同交易日，无法合成价差"}
+    if not include_today:
+        bars = _drop_unsettled_today(bars)
+        if not bars:
+            return {"ok": False, "pair": norm,
+                    "reason": "仅有未定稿的当日 bar（结算前不落库，盘后重跑）"}
+
+    source = "+".join(dict.fromkeys([a_src, b_src]))  # 两腿同源时去重
+    stored = futures_spread_store.append_bars(norm, bars, source=source)
+    if not stored.get("ok"):
+        return {"ok": False, "pair": norm, "reason": stored.get("reason", "落库失败")}
+    logger.info("价差日K同步 %s：+%d / 跳 %d / 总 %d（源 %s）",
+                norm, len(stored["added"]), stored["skipped"], stored["total"], source)
+    return {
+        "ok": True, "pair": norm,
+        "added": stored["added"], "skipped": stored["skipped"],
+        "total": stored["total"], "source": source,
+        "backed_up": stored["backed_up"], "bak": stored["bak"],
     }
