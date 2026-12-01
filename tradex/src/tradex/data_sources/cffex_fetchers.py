@@ -204,18 +204,63 @@ def fetch_futures_daily_points(code: str, count: int, market: int = CFFEX_MARKET
     Returns:
         点位列表；取数失败 → `[]`（缺数语义，不抛、不整单失败）
     """
-    bars = _as_list(call(lambda c: c.get_instrument_bars(BAR_PERIOD_DAY, market, code, count=count)))
+    bars = _fetch_daily_bars_raw(code, count, market)
     points: list[tuple[int, float]] = []
     for bar in bars:
-        key = (
-            int(getattr(bar, "year", 0) or 0) * 10000
-            + int(getattr(bar, "month", 0) or 0) * 100
-            + int(getattr(bar, "day", 0) or 0)
-        )
+        key = _bar_date_key(bar)
         close = float(getattr(bar, "close", 0) or 0)
         if key and close > 0:
             points.append((key, close))
     return points
+
+
+def _bar_date_key(bar: Any) -> int:
+    """`ExInstrumentBar` 平铺日期字段 → `YYYYMMDD` int（坏值 → 0）。"""
+    return (
+        int(getattr(bar, "year", 0) or 0) * 10000
+        + int(getattr(bar, "month", 0) or 0) * 100
+        + int(getattr(bar, "day", 0) or 0)
+    )
+
+
+def _fetch_daily_bars_raw(code: str, count: int, market: int) -> list:
+    """日 K 原始 bar 列表（7727 单次上游调用，`_as_list` 统一解包缺数语义）。"""
+    return _as_list(call(lambda c: c.get_instrument_bars(BAR_PERIOD_DAY, market, code, count=count)))
+
+
+def fetch_futures_daily_bars(code: str, count: int, market: int = CFFEX_MARKET) -> list[dict[str, float | int]]:
+    """单合约最近 `count` 根日 K 完整 OHLC（SPREAD-01 循迹弹，2026-12-01）。
+
+    `ExInstrumentBar` 平铺字段含 `open/high/low/close`（实测 2026-12-01，
+    四品种主连 IFL0/IHL0/ICL0/IML0 逐一验证非空），成交量取 `trade`（手）。
+    **注意**：`amount` 字段实测返回反规格化坏浮点（~1e-40 量级），不可用，
+    本函数不出该字段。
+
+    日期键与 `fetch_futures_daily_points` 同口径（`YYYYMMDD` int，升序）。
+    OHLC 任一价 ≤0 或日期键缺失的坏 bar 整条剔除（价差合成不允许缺腿）。
+
+    Args:
+        code: 合约代码（主力连续或具体月份）
+        count: 请求根数（上游按时间序返回，升序）
+        market: 扩展市场号
+
+    Returns:
+        `[{"date", "open", "high", "low", "close", "volume"}, ...]`；
+        取数失败 → `[]`（缺数语义，不抛、不整单失败）
+    """
+    bars = _fetch_daily_bars_raw(code, count, market)
+    out: list[dict[str, float | int]] = []
+    for bar in bars:
+        key = _bar_date_key(bar)
+        prices = {f: float(getattr(bar, f, 0) or 0) for f in ("open", "high", "low", "close")}
+        if not key or any(v <= 0 for v in prices.values()):
+            continue
+        out.append({
+            "date": key,
+            **prices,
+            "volume": float(getattr(bar, "trade", 0) or 0),
+        })
+    return out
 
 
 def fetch_futures_minute_points(
