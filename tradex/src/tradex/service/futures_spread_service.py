@@ -17,6 +17,14 @@ SPREAD-02（口径纯函数 + 落库编排）：**口径单一位置**（SPEC �
   - `sync_pair_daily`：两腿取数 → 合成 → `futures_spread_store` append-only 落库
     （键 pair+trade_date，追加前 .bak，重跑幂等）——首次建库一次性全史导入。
 
+SPREAD-03（价差视图 + 缓存）：`spread(pair)` 读库组装 `{ok, pair, bars, stats,
+markers, cached_at}` 信封，经 `utils/stale_cache` 三档 TTL 出入——**请求线程绝不
+等上游**（有旧值先返旧值 + 后台单飞刷新；无旧值最多等 5s），三档 TTL（完整
+60s / 残缺 15s / 空 5s）由 `ttl_policy` 表达。**新增视图同步四处**——`SUPPORTED_VIEWS`
+元组、`build_view` 派发、`cache_key`、`ttl_policy`（FUTB-04 实证：漏改 ttl_policy
+会落错 TTL 档）。首次请求库空时后台触发 `sync_pair_daily` 建库；已有数据则做
+增量追赶（只追新交易日）。markers 本票空数组占位（换月跳空/封板标记归 05 票）。
+
 双源容灾口径（SPEC 拍板 14，降级与重试承自便携版 `update.py`）：
   主源 TdxQuant 7727（`cffex_fetchers.fetch_futures_daily_bars`）
     → 失败/空 降级新浪财经期货日 K（`futures_daily_backup.fetch_sina_futures_daily`）
@@ -39,6 +47,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from ..data_sources import cffex_fetchers, futures_daily_backup
+from ..utils import stale_cache
 from . import futures_spread_store
 from .index_futures_service import PRODUCTS
 
@@ -59,6 +68,11 @@ _ROLLING_WINDOW = 244  # 滚动统计窗口（SPEC 拍板①：近 244 日滚动
 
 # pair 固定序 = PRODUCTS 表序（IF<IH<IC<IM），品种单一真源的序即口径
 _PAIR_ORDER = {p["id"]: i for i, p in enumerate(PRODUCTS)}
+
+
+def _now() -> datetime:
+    """当前中国市场时间（index_futures_service._now 同款；测试冻结在此）。"""
+    return datetime.now(_CN_TZ)
 
 
 def daily_bars(product_id: str, count: int = _DEFAULT_COUNT) -> dict[str, Any]:
@@ -375,3 +389,136 @@ def sync_pair_daily(pair: str, count: int = 0, include_today: bool = False) -> d
         "total": stored["total"], "source": source,
         "backed_up": stored["backed_up"], "bak": stored["bak"],
     }
+
+
+# ── SPREAD-03：价差视图（stale_cache 三档 TTL，index_futures_service 同款）──────
+
+_CACHE_PREFIX = "futures_spread"
+
+# 视图枚举唯一真源（先例：index_futures_service.SUPPORTED_VIEWS）。新增视图要
+# 同步四处——本元组、`build_view` 派发、`cache_key`、`ttl_policy`（漏改
+# `ttl_policy` 会让新视图落错 TTL 档，FUTB-04 实证）。
+SUPPORTED_VIEWS: tuple[str, ...] = ("spread",)
+
+
+def cache_key(view: str, *, pair: str) -> str:
+    """缓存键单点：``futures_spread:spread:<PAIR>``。
+
+    键**必须含 pair**（SPEC 拍板⑥）——六个组合各自独立缓存，互不串台；
+    pair 以归一化后的大写固定序入键（调用方传已归一化 pair）。
+    """
+    if view not in SUPPORTED_VIEWS:
+        raise ValueError(f"不支持的 view: {view}（当前支持 {'、'.join(SUPPORTED_VIEWS)}）")
+    return f"{_CACHE_PREFIX}:{view}:{str(pair).strip().upper()}"
+
+
+def ttl_policy(view: str, value: dict[str, Any]) -> tuple[bool, int]:
+    """三档 TTL（index_futures_service 同款）：完整 60s / 残缺 15s / 空 5s。
+
+    spread 视图按 bars/stats 判档：bars 空 → 5s 自愈；bars 非空但统计残缺
+    （样本 <2，std None，±1σ 带画不出来）→ 15s；其余 60s。
+    返回值即 `get_or_set` 的 store 回调契约 ``(是否落缓存, 有效 TTL)``。
+    """
+    if view not in SUPPORTED_VIEWS:
+        raise ValueError(f"不支持的 view: {view}（当前支持 {'、'.join(SUPPORTED_VIEWS)}）")
+    if not value.get("bars"):
+        return True, stale_cache.TTL_EMPTY_SEC
+    if (value.get("stats") or {}).get("std") is None:
+        return True, stale_cache.TTL_PARTIAL_SEC
+    return True, stale_cache.TTL_FULL_SEC
+
+
+def _bar_for_board(b: dict) -> dict[str, float | int]:
+    """落库行 → REST 契约 bar：只留 date/OHLC（a_close/b_close/source 是
+    标记原料与溯源元数据，口径消费在 hub 侧 05 票，不出 REST 契约）。"""
+    return {"date": int(b["date"]), "open": b["open"], "high": b["high"],
+            "low": b["low"], "close": b["close"]}
+
+
+def _empty_view(pair: str) -> dict[str, Any]:
+    """空态骨架（stats 用 ``compute_spread_stats([])`` 的诚实空态，非伪造零值）。"""
+    return {"ok": True, "pair": pair, "bars": [],
+            "stats": compute_spread_stats([]), "markers": [], "cached_at": ""}
+
+
+def build_spread(pair: str) -> dict[str, Any]:
+    """价差视图构建（后台刷新线程执行）：读库 → 空库/欠新触发同步 → 组装信封。
+
+    同步编排（非阻塞语义由 `stale_cache` 承担——本函数只跑在后台线程）：
+    - 库空：`sync_pair_daily` 全史建库；三源全失败 → 抛 RuntimeError，由
+      `stale_cache` 折成「空态 + error」短缓存（明确错误态，不静默吞成空表）；
+    - 有数据但最后一日早于今天：`sync_pair_daily(count=250)` 增量追赶
+      （append-only 幂等，只追新交易日；失败不致命，旧数据照常出）；
+    - 数据已是当日（或今日非交易日无新行）：不取数，纯读库组装。
+    """
+    norm = normalize_pair(pair)
+    bars = futures_spread_store.load_bars(norm)
+    today = int(_now().strftime("%Y%m%d"))
+    if not bars or int(bars[-1]["date"]) < today:
+        sync = sync_pair_daily(norm, count=0 if not bars else _DEFAULT_COUNT)
+        if not sync.get("ok"):
+            if not bars:
+                raise RuntimeError(f"价差日K建库失败：{sync.get('reason')}")
+            logger.warning("价差日K增量同步失败 %s：%s", norm, sync.get("reason"))
+        bars = futures_spread_store.load_bars(norm)
+    slim = [_bar_for_board(b) for b in bars]
+    return {
+        "ok": True, "pair": norm,
+        "bars": slim,
+        "stats": compute_spread_stats(slim),
+        "markers": [],  # SPREAD-05 填充：换月跳空 / 涨跌停封板标记
+        "cached_at": _now().strftime("%H:%M:%S"),
+    }
+
+
+def spread(pair: str) -> dict[str, Any]:
+    """价差日 K + 统计（缓存语义同 `index_futures_service.snapshot`：旧值优先 /
+    后台单飞 / 三档 TTL；缓存信封附 `cache_hit` / `stale` / `loading` 状态位）。
+
+    pair 非法（品种未知 / 格式不对 / 两腿相同）是参数错误、直接返回
+    `{"ok": False, "reason"}`（对齐 `chain_detail` 先例，不进缓存）。
+    """
+    try:
+        norm = normalize_pair(pair)
+    except ValueError as exc:
+        return {"ok": False, "reason": str(exc)}
+    return stale_cache.get_or_refresh(
+        cache_key("spread", pair=norm),
+        lambda: build_spread(norm),
+        _empty_view(norm),
+        policy=lambda value: ttl_policy("spread", value),
+    )
+
+
+def clear_cache(pair: str | None = None) -> None:
+    """清空价差视图缓存（测试隔离 / 手工强制刷新）。
+
+    pair 缺省清全部 6 组合（键含 pair，逐一失效）。
+    """
+    if pair:
+        stale_cache.invalidate(cache_key("spread", pair=normalize_pair(pair)))
+        return
+    ids = [p["id"] for p in PRODUCTS]
+    stale_cache.invalidate(*(
+        cache_key("spread", pair=f"{a}-{b}")
+        for i, a in enumerate(ids) for b in ids[i + 1:]
+    ))
+
+
+# ── SPREAD-03：视图派发（REST 端点与后续 MCP 工具共用，D2 同源先例）──────────
+
+def build_view(view: str = "spread", pair: str = "IC-IM") -> dict:
+    """视图派发单点（先例：`index_futures_service.build_view`）。
+
+    只做「view → 入口」的路由与参数归一，不含组装/取数/缓存逻辑。
+
+    Raises:
+        ValueError: 未知 view（调用方出口折成 400/error_response）。
+    """
+    view = (view or "spread").strip().lower()
+    if view not in SUPPORTED_VIEWS:
+        raise ValueError(f"不支持的 view: {view}（当前支持 {'、'.join(SUPPORTED_VIEWS)}）")
+    if view == "spread":
+        return spread(pair)
+    # SUPPORTED_VIEWS 已加新视图但上面派发漏改 → 显式报错，绝不静默回落
+    raise ValueError(f"view 尚未实现: {view}")
