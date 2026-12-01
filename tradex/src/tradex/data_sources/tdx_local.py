@@ -12,21 +12,31 @@
 价值：本地数据零网络依赖，全市场 5900+ 只票离线可取，
 是「东财被封、网络全断」时的兜底数据源。数据新鲜度取决于通达信最后更新的时间。
 
-本地数据路径配置（2026-10-14 老板需求）：
-  优先级从高到低：
+本地数据路径配置（2026-10-14 老板需求；2026-12-01 TICKET-01 单一真源收拢到 hub）：
+  优先级从高到低（四层）：
     1. set_tdx_dir(path) 运行时设置（最高，外部进程热切换用）
-    2. 环境变量 TRADEX_TDX_DIR
-    3. _TDX_CANDIDATES 自动探测（首次探测后缓存）
+    2. 配置文件 data/tdx_path.json 的 path 字段（UI 操作意图，压过部署期 env 残留）
+    3. 环境变量 TRADEX_TDX_DIR
+    4. _TDX_CANDIDATES 自动探测
+  配置文件真源 = hub data/tdx_path.json（env TRADEX_TDX_CONFIG 可覆盖路径），
+  读取带 mtime 签名缓存：外部进程改了文件，下次 detect_tdx_dir 自动重新解析——
+  hub 网关进程免重启热生效的关键机制。
   clear_cache() 清缓存让新设置立即生效（缓存是进程级，
   import 后绑定的旧路径只有清缓存才会重新探测）。
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
 import struct
 from pathlib import Path
 
 import pandas as pd
+
+logger = logging.getLogger("tradex.tdx_local")
+
+ENV_CONFIG = "TRADEX_TDX_CONFIG"  # 真源配置文件路径覆盖（测试/部署用）
 
 # 通达信安装目录候选（自动探测最新可用的，按优先级从上到下）
 _TDX_CANDIDATES = [
@@ -45,17 +55,76 @@ _TDX_CANDIDATES = [
 _tdxdir_cache: Path | None = None
 # 外部显式设置的目录（最高优先级）。set_tdx_dir 写、clear_cache 重置。
 _tdxdir_external: Path | None = None
+# 配置文件 mtime 签名缓存 (config_path_str, mtime | None)：签名变了 → 目录缓存失效。
+# 这是外部改文件 → 本进程免重启生效的关键；None = 尚未读过。
+_cfg_cache: tuple[str, float | None] | None = None
 
 
 def clear_cache() -> None:
-    """清空目录缓存，让下次 detect_tdx_dir() 重新探测 / 重新读环境变量。
+    """清空目录缓存与配置签名缓存，让下次 detect_tdx_dir() 全链重新探测。
 
     调用场景：上层通过 POST /api/tdx/path 改了外部配置后，立即调用本函数，
     让后续 fetch_local_kline 等读路径操作命中新配置。
     """
-    global _tdxdir_cache, _tdxdir_external
+    global _tdxdir_cache, _tdxdir_external, _cfg_cache
     _tdxdir_cache = None
     _tdxdir_external = None
+    _cfg_cache = None
+
+
+def config_path() -> Path:
+    """真源配置文件路径：env TRADEX_TDX_CONFIG 可覆盖，默认 hub 仓库根 data/tdx_path.json。
+
+    定位口径与 futures_spread_store 一致：本文件位于 <root>/tradex/src/tradex/
+    data_sources/ → parents[4] = hub 仓库根。
+    """
+    env = os.environ.get(ENV_CONFIG, "").strip()
+    if env:
+        return Path(env)
+    return Path(__file__).resolve().parents[4] / "data" / "tdx_path.json"
+
+
+def load_config() -> dict:
+    """读真源配置文件（每次直读，不做缓存）。缺失/坏 JSON → {"path": ""}。"""
+    cfg = {"path": ""}
+    cp = config_path()
+    if not cp.exists():
+        return cfg
+    try:
+        user = json.loads(cp.read_text(encoding="utf-8"))
+        if isinstance(user, dict):
+            cfg.update(user)
+    except Exception as e:  # noqa: BLE001 —— 坏 JSON 按未配置处理，不向读路径抛错
+        logger.warning("tdx config load failed (%s): %s", cp, e)
+    return cfg
+
+
+def save_config(path: str | Path) -> Path:
+    """写真源配置文件（原子替换）+ set_tdx_dir 热刷新，返回写入的文件路径。
+
+    path 空字符串 = 清空外部配置（落盘 {"path": ""}，探测回退到 env/候选）。
+    UI 保存的唯一入口；看板与 hub 网关进程都经此写，保证单一真源。
+    """
+    p = str(path).strip()
+    cp = config_path()
+    cp.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cp.with_name(cp.name + ".tmp")
+    tmp.write_text(json.dumps({"path": p}, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, cp)
+    global _cfg_cache, _tdxdir_cache
+    _cfg_cache = None       # 签名缓存立即失效，下次 detect 重读
+    _tdxdir_cache = None
+    set_tdx_dir(p or None)  # 本进程热刷新（外部 set 层）
+    return cp
+
+
+def _config_signature() -> tuple[str, float | None]:
+    """真源配置文件签名 (path, mtime)；文件不存在 mtime=None。"""
+    cp = config_path()
+    try:
+        return (str(cp), cp.stat().st_mtime)
+    except OSError:
+        return (str(cp), None)
 
 
 def set_tdx_dir(path: str | Path | None) -> Path | None:
@@ -78,9 +147,16 @@ def set_tdx_dir(path: str | Path | None) -> Path | None:
 def detect_tdx_dir() -> Path | None:
     """自动探测通达信目录（找 vipdoc/sh/lday 存在的）。
 
-    优先级：外部 set > 环境变量 TRADEX_TDX_DIR > _TDX_CANDIDATES 自动探测。
+    优先级：外部 set > 配置文件 > 环境变量 TRADEX_TDX_DIR > _TDX_CANDIDATES。
+    配置文件带 mtime 签名缓存：外部改了文件，下次 detect 自动重新解析
+    （hub 网关进程免重启热生效的关键机制）。
     """
-    global _tdxdir_cache
+    global _tdxdir_cache, _cfg_cache
+    # 0) 配置文件签名变了 → 目录缓存失效（外部进程改文件 → 本进程下次 detect 生效）
+    sig = _config_signature()
+    if sig != _cfg_cache:
+        _cfg_cache = sig
+        _tdxdir_cache = None
     if _tdxdir_cache is not None:
         return _tdxdir_cache
     # 1) 外部运行时设置（最高优先级，set_tdx_dir 已写入 _tdxdir_external）
@@ -89,14 +165,21 @@ def detect_tdx_dir() -> Path | None:
     if _tdxdir_external is not None and (_tdxdir_external / "vipdoc" / "sh" / "lday").is_dir():
         _tdxdir_cache = _tdxdir_external
         return _tdxdir_external
-    # 2) 环境变量（外部进程不改代码动态覆盖用）
+    # 2) 配置文件真源（UI 操作意图压过部署期 env 残留；路径无效降级下一层）
+    cfg_path = str(load_config().get("path") or "").strip()
+    if cfg_path:
+        p = Path(cfg_path)
+        if (p / "vipdoc" / "sh" / "lday").is_dir():
+            _tdxdir_cache = p
+            return p
+    # 3) 环境变量（外部进程不改代码动态覆盖用）
     env_path = os.environ.get("TRADEX_TDX_DIR", "").strip()
     if env_path:
         p = Path(env_path)
         if (p / "vipdoc" / "sh" / "lday").is_dir():
             _tdxdir_cache = p
             return p
-    # 3) 候选清单自动探测
+    # 4) 候选清单自动探测
     for cand in _TDX_CANDIDATES:
         p = Path(cand)
         if (p / "vipdoc" / "sh" / "lday").is_dir():
