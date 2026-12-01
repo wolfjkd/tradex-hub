@@ -23,7 +23,19 @@ markers, cached_at}` 信封，经 `utils/stale_cache` 三档 TTL 出入——**�
 60s / 残缺 15s / 空 5s）由 `ttl_policy` 表达。**新增视图同步四处**——`SUPPORTED_VIEWS`
 元组、`build_view` 派发、`cache_key`、`ttl_policy`（FUTB-04 实证：漏改 ttl_policy
 会落错 TTL 档）。首次请求库空时后台触发 `sync_pair_daily` 建库；已有数据则做
-增量追赶（只追新交易日）。markers 本票空数组占位（换月跳空/封板标记归 05 票）。
+增量追赶（只追新交易日）。markers 已由 SPREAD-05 填充（见下节）。
+
+SPREAD-05（统计层完整化）：统计口径长出直方图与标记——
+  - `compute_histogram`：直方图动态分箱（拍板③）随 stats.hist 透出（口径
+    真源单点，前端只消费不再实现第二份分箱）；
+  - `detect_jump_markers`：换月跳空（拍板②，月份 3/6/9/12 且 |单日变动| ≥
+    3×滚动 244 日 σ）；
+  - `detect_limit_markers`：涨跌停封板（便携版逐字移植，任一腿封板 → 当日
+    价差不可交易）——判定原料是**腿级 OHLC**（spread_daily 只有 a_close/
+    b_close 无法回算「收盘=当日最高/最低」），故 store 新增 `spread_leg_daily`
+    原料表：sync 时随价差一起落库；SPREAD-02 时代建库的库由 `build_spread`
+    首次请求触发一次全史回填（进程内每组合至多一次）；
+  - `build_markers`：REST markers 组装单点（跳空 + 封板，按日期升序）。
 
 双源容灾口径（SPEC 拍板 14，降级与重试承自便携版 `update.py`）：
   主源 TdxQuant 7727（`cffex_fetchers.fetch_futures_daily_bars`）
@@ -65,6 +77,14 @@ _DEFAULT_COUNT = 250
 _FULL_COUNT = 65_000
 
 _ROLLING_WINDOW = 244  # 滚动统计窗口（SPEC 拍板①：近 244 日滚动轨）
+
+# ── SPREAD-05 阈值口径（SPEC 拍板②③，老板 2026-12-01 拍板）──────────────
+_HIST_BINS = 20      # 直方图箱数：全历史 min~max 均匀 20 箱
+_MIN_TICK = 0.2      # 股指期货最小变动单位（箱宽下限）
+_JUMP_MONTHS = {3, 6, 9, 12}  # 换月季月份
+_JUMP_K = 3.0        # 跳空阈值倍数：3 × 滚动窗口价差日变动 stdev
+_JUMP_MIN_WINDOW = 30  # 滚动窗口最少样本数（不足 → 诚实不标，宁缺勿错）
+_LIMIT_PCT = 0.09    # 封板涨跌幅阈值（收盘=当日最高/最低 且 ≥9% / ≤−9%）
 
 # pair 固定序 = PRODUCTS 表序（IF<IH<IC<IM），品种单一真源的序即口径
 _PAIR_ORDER = {p["id"]: i for i, p in enumerate(PRODUCTS)}
@@ -217,6 +237,127 @@ def _rolling_band_series(
             "upper": upper, "lower": lower}
 
 
+def compute_histogram(closes: list[float], bin_count: int = _HIST_BINS) -> dict[str, Any]:
+    """直方图动态分箱（SPEC 拍板③）：全历史 min~max 均匀 20 箱。
+
+    箱宽不低于品种最小变动单位（股指 0.2 点）；极差不足时按 0.2 兜底重新
+    均分（箱数 = ceil(极差 / 0.2)）；水平价差（max == min）退化为单值箱。
+    末箱右端闭合（max 归末箱）。样本 < 2 → 空 bins 的诚实空态。
+
+    返回 ``{bins: [{x0, x1, count}], width, total, cur_index}``——cur_index
+    为最新收盘所在箱（样本 < 2 → -1）。
+    """
+    n = len(closes)
+    if n < 2:
+        return {"bins": [], "width": 0.0, "total": n, "cur_index": -1}
+    lo, hi = min(closes), max(closes)
+    if hi <= lo:
+        return {"bins": [{"x0": lo, "x1": lo + _MIN_TICK, "count": n}],
+                "width": _MIN_TICK, "total": n, "cur_index": 0}
+    width = max((hi - lo) / bin_count, _MIN_TICK)
+    count = max(1, math.ceil(round((hi - lo) / width, 9)))
+    bins = [{"x0": lo + i * width, "x1": lo + (i + 1) * width, "count": 0}
+            for i in range(count)]
+    for v in closes:
+        k = min(int((v - lo) // width), count - 1)
+        bins[k]["count"] += 1
+    return {"bins": bins, "width": width, "total": n,
+            "cur_index": min(int((closes[-1] - lo) // width), count - 1)}
+
+
+def detect_jump_markers(
+    bars: list[dict], rolling_window: int = _ROLLING_WINDOW
+) -> list[dict[str, Any]]:
+    """换月跳空标记（SPEC 拍板②）：月份 ∈ {3,6,9,12} 且 |单日价差变动| ≥ 3σ。
+
+    σ = 该组合滚动 `rolling_window`（默认 244）日价差日变动的样本 stdev，
+    窗口取**跳变日之前**的日变动（阈值事前可知，不含跳变日本身——跳变自身
+    不抬高自己的门槛）。窗口样本 < `_JUMP_MIN_WINDOW`（30）或 σ = 0（无波动
+    语境，0 阈值会让全员中招）→ 诚实不标。首日无前日变动，永不标。
+
+    便携版 150 点固定阈值仅用于 IC-IM 对拍校准（拍板②后两者量级不同属预期）。
+    返回 ``[{date, type: "jump", chg, threshold}, ...]``（按日期升序）。
+    """
+    closes = [float(b["close"]) for b in bars]
+    n = len(closes)
+    diffs = [round(closes[i] - closes[i - 1], 1) for i in range(1, n)]
+    out: list[dict[str, Any]] = []
+    window = int(rolling_window)
+    for i in range(1, n):
+        d = int(bars[i]["date"])
+        if (d // 100) % 100 not in _JUMP_MONTHS:
+            continue
+        win = diffs[max(0, (i - 1) - window):i - 1]
+        if len(win) < _JUMP_MIN_WINDOW:
+            continue
+        sd = statistics.stdev(win)
+        if sd <= 0:
+            continue
+        chg = diffs[i - 1]
+        if abs(chg) >= _JUMP_K * sd:
+            out.append({"date": d, "type": "jump", "chg": chg,
+                        "threshold": round(_JUMP_K * sd, 1)})
+    return out
+
+
+def detect_limit_markers(bars: list[dict], legs: dict[int, dict]) -> list[dict[str, Any]]:
+    """涨跌停封板标记（直接移植便携版，四品种通用）。
+
+    判定（逐腿）：收盘 = 当日最高 且 涨幅 ≥ 9% → 涨停；收盘 = 当日最低 且
+    跌幅 ≤ −9% → 跌停。涨幅基线 = **前一个共同交易日**的腿收盘（便携版
+    ``bars[i-1]`` 同款）。任一腿封板 → 当日价差标记「不可交易」（依据：股指
+    期货涨跌停 = 昨结算 ±10%，封板价非出清价）。
+
+    Args:
+        bars: 价差日 K（只需 date/close）。
+        legs: 腿级原料 ``{date: {a_high, a_low, a_close, b_high, b_low, b_close}}``。
+
+    腿数据缺当日或缺前日 → 诚实跳过；A 涨停 + B 跌停同日的极端对撞承便携版
+    up 优先。比较前逐值 round(…, 1)（与落库取整口径一致，防浮点噪声）。
+    返回 ``[{date, type: "limit", side: "up"|"down", chg}, ...]``（升序）。
+    """
+    out: list[dict[str, Any]] = []
+    for i in range(1, len(bars)):
+        d, prev_d = int(bars[i]["date"]), int(bars[i - 1]["date"])
+        cur, prev = legs.get(d), legs.get(prev_d)
+        if not cur or not prev:
+            continue
+        try:
+            ac = round(float(cur["a_close"]), 1)
+            bc = round(float(cur["b_close"]), 1)
+            pa = round(float(prev["a_close"]), 1)
+            pb = round(float(prev["b_close"]), 1)
+            ah = round(float(cur["a_high"]), 1)
+            al = round(float(cur["a_low"]), 1)
+            bh = round(float(cur["b_high"]), 1)
+            bl = round(float(cur["b_low"]), 1)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if pa <= 0 or pb <= 0:
+            continue
+        ra, rb = ac / pa - 1, bc / pb - 1
+        # ±1e-9 容差：封板价 = 昨结算 ±10% 整除场景下的浮点噪声防护
+        up = ((ah == ac and ra >= _LIMIT_PCT - 1e-9)
+              or (bh == bc and rb >= _LIMIT_PCT - 1e-9))
+        dn = ((al == ac and ra <= -_LIMIT_PCT + 1e-9)
+              or (bl == bc and rb <= -_LIMIT_PCT + 1e-9))
+        if up or dn:
+            chg = round(float(bars[i]["close"]) - float(bars[i - 1]["close"]), 1)
+            out.append({"date": d, "type": "limit",
+                        "side": "up" if up else "down", "chg": chg})
+    return out
+
+
+def build_markers(
+    bars: list[dict], legs: dict[int, dict], rolling_window: int = _ROLLING_WINDOW
+) -> list[dict[str, Any]]:
+    """markers 组装单点：跳空 + 封板合并，按日期升序（REST 契约 markers 面）。"""
+    return sorted(
+        detect_jump_markers(bars, rolling_window) + detect_limit_markers(bars, legs),
+        key=lambda m: m["date"],
+    )
+
+
 def compute_spread_stats(
     bars: list[dict], rolling_window: int = _ROLLING_WINDOW
 ) -> dict[str, Any]:
@@ -241,6 +382,7 @@ def compute_spread_stats(
         return {"n": 0, "start": None, "end": None, "last": None, "mean": None,
                 "std": None, "band": None, "vol": None, "ma20": [], "ma60": [],
                 "ma250": [], "p20": None, "p80": None, "pct_now": None,
+                "hist": compute_histogram([]),
                 "rolling": empty_rolling}
 
     diffs = [round(closes[i] - closes[i - 1], 1) for i in range(1, n)]
@@ -269,6 +411,7 @@ def compute_spread_stats(
         "p80": round(sorted(closes)[int(n * 0.8)], 1),
         "pct_now": round(
             sum(1 for x in closes if x <= closes[-1]) / n * 100, 1),
+        "hist": compute_histogram(closes),
         "rolling": _rolling_band_series(closes, int(rolling_window)),
     }
 
@@ -381,6 +524,12 @@ def sync_pair_daily(pair: str, count: int = 0, include_today: bool = False) -> d
     stored = futures_spread_store.append_bars(norm, bars, source=source)
     if not stored.get("ok"):
         return {"ok": False, "pair": norm, "reason": stored.get("reason", "落库失败")}
+    # 腿级 OHLC 原料同步落库（SPREAD-05 封板标记判定面；共同交易日子集，
+    # INSERT OR IGNORE 幂等；失败不致命——视图层诚实降级，无腿数据只少封板标记）
+    try:
+        futures_spread_store.append_leg_bars(norm, a_bars, b_bars, source=source)
+    except Exception as exc:  # noqa: BLE001 - 原料落库失败记因后继续
+        logger.warning("腿级原料落库失败 %s: %s", norm, exc)
     logger.info("价差日K同步 %s：+%d / 跳 %d / 总 %d（源 %s）",
                 norm, len(stored["added"]), stored["skipped"], stored["total"], source)
     return {
@@ -430,9 +579,14 @@ def ttl_policy(view: str, value: dict[str, Any]) -> tuple[bool, int]:
 
 def _bar_for_board(b: dict) -> dict[str, float | int]:
     """落库行 → REST 契约 bar：只留 date/OHLC（a_close/b_close/source 是
-    标记原料与溯源元数据，口径消费在 hub 侧 05 票，不出 REST 契约）。"""
+    标记原料与溯源元数据，口径消费在 hub 侧，不出 REST 契约）。"""
     return {"date": int(b["date"]), "open": b["open"], "high": b["high"],
             "low": b["low"], "close": b["close"]}
+
+
+# 腿级原料回填尝试标记（进程内一次性：SPREAD-02 时代建库的库缺腿原料，首次
+# 视图请求触发一次全史同步补齐；失败不重试——避免每次 TTL 过期都打全量取数）
+_LEG_BACKFILL_TRIED: set[str] = set()
 
 
 def _empty_view(pair: str) -> dict[str, Any]:
@@ -449,7 +603,12 @@ def build_spread(pair: str) -> dict[str, Any]:
       `stale_cache` 折成「空态 + error」短缓存（明确错误态，不静默吞成空表）；
     - 有数据但最后一日早于今天：`sync_pair_daily(count=250)` 增量追赶
       （append-only 幂等，只追新交易日；失败不致命，旧数据照常出）；
-    - 数据已是当日（或今日非交易日无新行）：不取数，纯读库组装。
+    - 数据已是当日（或今日非交易日无新行）：不取数，纯读库组装；
+    - 腿级原料回填（SPREAD-05）：价差行在场但 `spread_leg_daily` 覆盖不全
+      （SPREAD-02 时代建库的库）→ 全史同步一次补齐（进程内每组合至多一次）。
+
+    markers（SPREAD-05）：`build_markers` 纯函数出跳空/封板标记集合，腿原料
+    缺位处封板标记诚实缺省（跳空标记不依赖腿数据，不受影响）。
     """
     norm = normalize_pair(pair)
     bars = futures_spread_store.load_bars(norm)
@@ -461,12 +620,21 @@ def build_spread(pair: str) -> dict[str, Any]:
                 raise RuntimeError(f"价差日K建库失败：{sync.get('reason')}")
             logger.warning("价差日K增量同步失败 %s：%s", norm, sync.get("reason"))
         bars = futures_spread_store.load_bars(norm)
+    if bars and norm not in _LEG_BACKFILL_TRIED:
+        _LEG_BACKFILL_TRIED.add(norm)
+        missing = ({int(b["date"]) for b in bars}
+                   - futures_spread_store.load_leg_dates(norm))
+        if missing:
+            backfill = sync_pair_daily(norm, count=0)
+            if not backfill.get("ok"):
+                logger.warning("腿级原料回填失败 %s：%s", norm, backfill.get("reason"))
+    legs = {int(r["date"]): r for r in futures_spread_store.load_leg_bars(norm)}
     slim = [_bar_for_board(b) for b in bars]
     return {
         "ok": True, "pair": norm,
         "bars": slim,
         "stats": compute_spread_stats(slim),
-        "markers": [],  # SPREAD-05 填充：换月跳空 / 涨跌停封板标记
+        "markers": build_markers(slim, legs),
         "cached_at": _now().strftime("%H:%M:%S"),
     }
 

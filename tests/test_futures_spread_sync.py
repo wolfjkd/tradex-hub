@@ -53,6 +53,10 @@ class TestSyncPairDaily:
         assert calls == [("IC", svc._FULL_COUNT), ("IM", svc._FULL_COUNT)]
         rows = store.load_bars("IC-IM")
         assert [x["close"] for x in rows] == [40.0, 40.0]  # (101.0)-(61.0)
+        # SPREAD-05：腿级 OHLC 原料同步落库（共同交易日子集）
+        legs = store.load_leg_bars("IC-IM")
+        assert [x["date"] for x in legs] == [20240102, 20240103]
+        assert legs[0]["a_close"] == 101.0 and legs[0]["b_close"] == 61.0
 
     def test_incremental_idempotent(self, monkeypatch, tmp_store):
         """重跑幂等：已有日期跳过、只追加新交易日。"""
@@ -165,3 +169,22 @@ class TestUnsettledTodayGuard:
         r = svc.sync_pair_daily("IC-IM")
         assert r["ok"] is True and r["added"] == [20240102]
         assert [b["date"] for b in store.load_bars("IC-IM")] == [20240102]
+
+
+class TestLegAppendBestEffort:
+    """SPREAD-05：腿级原料落库失败不致命（sync 主面照常成功，视图层诚实降级）。"""
+
+    def test_leg_store_failure_does_not_fail_sync(self, monkeypatch, tmp_store):
+        monkeypatch.setattr(svc, "daily_bars", lambda p, count=0: {
+            "ok": True, "product": p, "source": "tq",
+            "bars": _bars([20240102], 100.0 if p == "IC" else 60.0),
+        })
+
+        def _boom(*args, **kwargs):
+            raise RuntimeError("leg store down")
+
+        monkeypatch.setattr(store, "append_leg_bars", _boom)
+        r = svc.sync_pair_daily("IC-IM")
+        assert r["ok"] is True and r["added"] == [20240102]
+        assert len(store.load_bars("IC-IM")) == 1  # 价差主面不受影响
+
