@@ -257,6 +257,7 @@ TDX_MCP_MIN_INTERVAL=0.8
 | 新闻公告 | 14 | `get_stock_news` / `get_company_announcements` / `search_news` / `get_telegraph_news` |
 | 市场总览与资金 | 7 | `get_market_overview` / `get_money_flow` / `get_north_bound_flow` / `get_dragon_tiger` |
 | 宏观与两融 | 10 | `get_macro_gdp` / `get_macro_cpi` / `get_macro_pmi` / `get_bond_yield_curve_official` |
+| 期指升贴水 | 1 | `get_index_futures_basis`（IF/IH/IC/IM 四品种，snapshot/trend/chain/intraday 四视图，7727 独立链路） |
 | 信号数据 | 17 | `get_limit_up_board` / `get_limit_up_insight` / `get_fund_flow_signal` / `get_cb_realtime_data` |
 | eltdx 专有 | 31 | 五档盘口 / 集合竞价 / 逐笔 / 分时 / F10 / 短线指标 / 题材 / 分类行情 等 |
 | 本地数据 | 2 | `get_local_kline` / `get_local_minute`（通达信盘后文件） |
@@ -286,6 +287,10 @@ TDX_MCP_MIN_INTERVAL=0.8
 # 行情
 curl http://127.0.0.1:8000/api/v1/market/overview
 curl "http://127.0.0.1:8000/api/v1/price/quote?symbol=600519"
+
+# 期指升贴水（IF/IH/IC/IM；view=snapshot|trend|chain|intraday）
+curl "http://127.0.0.1:8000/api/v1/futures/basis?view=snapshot"
+curl "http://127.0.0.1:8000/api/v1/futures/basis?view=chain&product=IC"
 
 # 技术指标（自动取 K 线）
 curl "http://127.0.0.1:8000/api/v1/indicator/macd?symbol=600519"
