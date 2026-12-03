@@ -355,6 +355,43 @@ def _bidding_auth() -> dict[str, str]:
     return _auth_params()
 
 
+def fetch_kpl_bidding_payload(
+    date: str = "",
+    user_id: str = "",
+    token: str = "",
+) -> dict[str, Any]:
+    """竞价榜**原始应答**（保留 ``status`` 权限位），供自检与诊断使用。
+
+    2026-12-03 实测：应答里的 ``status`` 是服务端给出的**账号权限位**，
+    同一请求下社区账号 ``status=1`` 且有 60 行，自有账号 ``status=0`` 恒空；
+    且 ``UserID`` 与 ``Token`` 必须配对（交叉取值两组均回落 ``status=0``）。
+    由于 ``fetch_kpl_bidding`` 只返回 DataFrame，会把这一位丢掉——权限问题
+    与"当天没数据"因此无法区分。需要判定时走本函数。
+
+    Args:
+        date: 交易日 ``YYYY-MM-DD``；空 = 实时。
+        user_id/token: 显式指定凭据（自检用）；留空则走 ``_bidding_auth()``。
+
+    Returns:
+        上游原始 dict（含 ``info`` / ``status`` / ``errcode`` / ``day``）。
+    """
+    auth = {"UserID": user_id, "Token": token} if (user_id and token) else _bidding_auth()
+    day = _normalize_day(date)
+    if day:
+        return _kpl_get(
+            KPL_HIS,
+            _common_params("w41", "5.20.0.2", Order="1", st="60",
+                           a="MorningBiddingList", c="HisHomeDingPan",
+                           Index="0", PidType="0", Date=day, Type="4", **auth),
+        )
+    return _kpl_get(
+        KPL_HWHQ,
+        _common_params("w41", "5.20.0.2", Order="1", st="60",
+                       a="MorningBiddingList", c="HomeDingPan",
+                       Index="0", PidType="0", Type="4", **auth),
+    )
+
+
 def fetch_kpl_bidding(date: str = "", **kwargs) -> pd.DataFrame:
     """KPL 竞价涨停委买额榜（9:15-9:25 竞价口径）。
 
@@ -362,28 +399,16 @@ def fetch_kpl_bidding(date: str = "", **kwargs) -> pd.DataFrame:
     （errcode=0，info=[]），看起来像"竞价期间没数据"。见 ``_auth_params``。
     历史保留期实测覆盖最近数个交易日，跨周/跨月查不到属正常。
 
+    ⚠️ 即使凭据合法，**账号若无竞价榜权限位**同样恒返回空（``status=0``），
+    与"当天无数据"同形；需要区分时用 ``fetch_kpl_bidding_payload`` 读 ``status``。
+
     Args:
         date: 交易日 ``YYYY-MM-DD``；空 = 实时。
 
     Returns:
         DataFrame：列见 KPL_BIDDING_FIELDS。
     """
-    auth = _bidding_auth()
-    day = _normalize_day(date)
-    if day:
-        payload = _kpl_get(
-            KPL_HIS,
-            _common_params("w41", "5.20.0.2", Order="1", st="60",
-                           a="MorningBiddingList", c="HisHomeDingPan",
-                           Index="0", PidType="0", Date=day, Type="4", **auth),
-        )
-    else:
-        payload = _kpl_get(
-            KPL_HWHQ,
-            _common_params("w41", "5.20.0.2", Order="1", st="60",
-                           a="MorningBiddingList", c="HomeDingPan",
-                           Index="0", PidType="0", Type="4", **auth),
-        )
+    payload = fetch_kpl_bidding_payload(date)
     rows = payload.get("info") or []
     return _rows_to_df(rows, KPL_BIDDING_FIELDS)
 

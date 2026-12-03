@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **自有账号在 App 内可见竞价榜，但同一接口经 HTTP 对该账号恒返回空**：三种域名（apphwhq / apphq / apphwshhq）× 三页分页（Index 0/60/120）× 五种客户端版本 × 换设备，自有账号一律 0 行，社区账号一律 60/60/46 行。**分页合计 156，与官方 App「竞价 156」完全吻合** —— 数据源与接口均无误，差异只在账号被服务端识别的通道
 - 已排除：凭据错误（登录成功、Token 有效）、版本差异、设备差异、参数组合（`Type` 0–7、`PidType` 0–5）、请求方法（GET/POST）、`DeviceToken`/`ClientID` 补参、**User-Agent**（App 6.4/6.3 安卓 OkHttp、5.23 iOS Alamofire、旧 Dalvik 四者结果一致）。附带发现：换成**浏览器 UA** 时连社区账号也返回 0 行 —— UA 是服务端的一道独立判断，但与账号差异无关
 - 结论修正：先前判为"账号权益未覆盖"，经老板提供 App 截图（同一账号、同样数字）证伪 —— **App 内可见即账号有权限，问题是 HTTP 通道对非 App 客户端不下发**，需抓一次真实客户端请求才能定位
-- 过渡方案：新增 `KPL_BIDDING_TOKEN`/`KPL_BIDDING_USER_ID` 覆盖项，**仅竞价榜**走这对凭据，其余 KPL 接口走主账号（自有账号 `241029`）。`.env` 已按此分流，看板实时 60 行、情绪读数正常。抓包定位后删除这两项即可回到单账号
+- **决定性突破（同日第二轮，权限位 `status`）**：应答里的 `status` 字段是本接口的**账号权限位**。同一请求、同一时刻，社区账号 `status=1` + 60 行，自有账号 `status=0` + 0 行，实时与历史（12-02/12-01）三处一致、可稳定复现
+- **`UserID` 与 `Token` 必须配对**：交叉实验四格（借来ID+借来Token=60行/`status=1`；借来ID+自有Token=0行/`status=0`；自有ID+借来Token=0行/`status=0`；自有ID+自有Token=0行/`status=0`）证明服务端做会话配对校验，**权限位挂在账号记录上，不在 Token 上**
+- 同日排除的四条假设：①登录响应藏设备令牌 —— `LoginDo` 全 45 字段已打印，无 `DeviceToken`/`Sign`/`Secret`，14 个非空字段逐个追加到请求均无变化；②请求头鉴权走另一套判定 —— `Token`/`UserID`、小写、`X-` 前缀、`Authorization: Bearer`、query+头双份五种形态全部 `status=0`；③`DeviceID` 绑定 —— 不带/带登录时值/带随机值三种均 0 行（两个账号同结论）；④付费权益可对比 —— `GetUserInfo` 只回 `Name`/`Phone`/`IconUrl` 等基础字段，不含权益位，无从对照
+- 因此当前判断：**自有账号在 `MorningBiddingList` 这个 HTTP 接口上没有权限位**，App 内可见说明 App 走的是另一条通道（同机抓包只见一条到 `getsockip.longhuvip.com:443` 的 CONNECT 隧道，且状态 `Aborted`、证书为真实 DigiCert 证书 —— 即 TLS 未被解密，未能取得明文请求）。定位该通道需先解决证书校验
+- 过渡方案：新增 `KPL_BIDDING_TOKEN`/`KPL_BIDDING_USER_ID` 覆盖项，**仅竞价榜**走这对凭据，其余 KPL 接口走主账号（自有账号 `241029`）。`.env` 已按此分流，看板实时 60 行、情绪读数正常。抓包定位后删除这两项即可回到单账号。⚠️ 覆盖项一旦失效，竞价榜会立刻回到"静默空表"，故自检脚本改为同时输出 `status` 以便区分"无权限"与"无数据"
 
 ### Added（KPL 自有账号登录，2026-12-03）
 - **`data_sources/kpl_auth.py`**：账号密码登录换取 `UserID`/`Token`（`applhb.longhuvip.com` + `c=Login2 a=LoginDo`，`Phone`/`Password` RSA 密文，`EncryptType=RSA`）。RSA 为 PKCS#1 v1.5 + 76 字符折行 Base64（与 App 报文一致），纯 Python modexp 实现，不引入 `cryptography`
@@ -32,8 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - 凭据走 `KPL_TOKEN`/`KPL_USER_ID`（`config.py` 新增两项 + `.env`），**不硬编码**：本仓为 public，且 Token 系账号登录态、会过期；过期后表现与未配置相同（静默空），需换新值
 - 纠正文档口径：**"竞价历史保留期极短"不成立**——实测 2026-12-03 可查 12-02、12-01（各 60 行），更早的 11-28 为空系非交易日；模块 docstring 与 `fetch_kpl_bidding` 说明同步改正
 
+### Changed（竞价榜权限位可诊断，2026-12-03）
+- **新增 `fetch_kpl_bidding_payload(date, user_id, token)`**：返回上游原始应答（保留 `status` 权限位与 `errcode`）。`fetch_kpl_bidding` 只回 DataFrame，会把这一位丢掉，导致"账号无权限"与"当天没数据"无法区分。显式传 `user_id`/`token` 时绕开 `_bidding_auth()`，便于逐账号探测；留空仍走覆盖项回落逻辑，行为不变
+- **`scripts/check_kpl_credential.py` 升级为凭据 + 权限位双检**：对每一对已配置凭据逐日打印 `status` 与行数，给出四类判定（有权限且有数据 / 有权限位但无数据 / 无权限位 / 无法判定），并明确"实际生效的是哪一对"。退出码以实际生效凭据为准
+- 实测：`--days 6` → 主账号四个工作日 `status` 恒 0（无权限位）、覆盖项 12-02 命中 60 行（`status=1`），汇总提示"主账号无权限位，竞价榜靠覆盖项兜底"
+
 ### Test
-- `tests/test_kpl_fetchers.py`：新增「缺鉴权抛 `KplBusinessError`」「鉴权参数确实进 query」两例，原两例补 `_auth_params` 打桩（不依赖本机 `.env`）；新增 network 冒烟 `test_real_bidding`——该测试的价值就是钉死"静默空表"：全部单测可绿而线上整卡空白
+- `tests/test_kpl_fetchers.py`：新增「原始应答保留 `status`」「显式凭据不读覆盖项」两例；KPL 相关 `-m "not network"` 38 passed
 - `tests/test_kpl_tools.py`：`test_bidding_empty_history_ok` 由真网络改为打桩（CI 无 `.env` 必失败），语义收敛为「有凭据 + 上游回空 → 200+[]」；新增 `test_bidding_missing_credentials_not_silent`——缺凭据不得回 200+[]，否则等于把配置问题伪装成"竞价无数据"
 - 本地：`pytest tests/test_kpl_fetchers.py tests/test_kpl_tools.py -m "not network"` 34 passed；`-m network -k "bidding or sentiment"` 2 passed
 - 文档口径同步改正：`tools/kpl.py`（MCP 工具描述）、`api/routes/kpl.py`、`service/kpl_service.py`、`README.md` 四处"保留期极短/次日查不到"改为鉴权说明

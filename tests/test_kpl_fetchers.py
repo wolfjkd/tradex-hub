@@ -364,6 +364,35 @@ class TestFetchKplBidding:
         assert df.iloc[0]["bid_buy_amount"] == 1381972304
         assert df.iloc[0]["ladder_tag"] == "6天4板"
 
+    def test_payload_keeps_status_bit(self):
+        """原始应答必须保留 status 权限位（DataFrame 会把它丢掉）。"""
+        from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding_payload
+
+        payload = {"errcode": "0", "status": 1, "day": "2026-12-02", "info": [["002969"]]}
+        with patch("tradex.data_sources.kpl_fetchers._kpl_get", return_value=payload):
+            got = fetch_kpl_bidding_payload(date="20261202")
+        assert got["status"] == 1
+        assert len(got["info"]) == 1
+
+    def test_payload_explicit_creds_bypass_override(self):
+        """显式传入凭据时不读 _bidding_auth（自检要能逐账号探测）。"""
+        from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding_payload
+
+        with (
+            patch(
+                "tradex.data_sources.kpl_fetchers._bidding_auth",
+                side_effect=AssertionError("不应读取覆盖项"),
+            ),
+            patch(
+                "tradex.data_sources.kpl_fetchers._kpl_get",
+                return_value={"errcode": "0", "status": 0, "info": []},
+            ) as m_get,
+        ):
+            fetch_kpl_bidding_payload(user_id="777", token="tok-777")
+        params = m_get.call_args[0][1]
+        assert params["UserID"] == "777"
+        assert params["Token"] == "tok-777"
+
 
 @pytest.mark.network
 class TestKplNetworkSmoke:
