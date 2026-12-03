@@ -111,6 +111,17 @@ class Config:
     """开盘啦账号密码（明文，仅存本机 .env，已 gitignore）。登录时由 kpl_auth 做
     RSA 加密后上送，不落日志、不进仓库。"""
 
+    KPL_BIDDING_TOKEN: str = _get_env("KPL_BIDDING_TOKEN", "")
+    """竞价榜专用 Token（可选覆盖，仅作用于 kpl_bidding）。
+
+    由来：2026-12-03 实测，自有账号在 App 内可见竞价榜，但同一接口经 HTTP
+    对自有账号恒返回空（三种域名 / 五种客户端版本 / 三页分页 / 换设备全部排除，
+    而社区账号恒返回全部 156 行）。在定位到真实客户端差异前，先用该项把竞价榜
+    单独指向一对可用凭据，其余 KPL 接口走主账号（KPL_USER_ID/KPL_TOKEN）。"""
+
+    KPL_BIDDING_USER_ID: str = _get_env("KPL_BIDDING_USER_ID", "")
+    """竞价榜专用 UserID，与 KPL_BIDDING_TOKEN 配对；留空则不覆盖，用主账号。"""
+
     # ── 智能路由 ────────────────────────────────────────────
     ROUTER_HEALTH_CHECK_INTERVAL: int = _get_env("ROUTER_HEALTH_CHECK_INTERVAL", 60, int)
     """健康检查间隔（秒）"""

@@ -47,14 +47,21 @@ def main() -> int:
     args = ap.parse_args()
 
     from tradex.config import config
-    from tradex.data_sources.kpl_fetchers import KplBusinessError, fetch_kpl_bidding
+    from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
 
-    token = (getattr(config, "KPL_TOKEN", "") or "").strip()
-    uid = (getattr(config, "KPL_USER_ID", "") or "").strip()
-    if not token or not uid:
-        print("[未配置] 缺少 KPL_TOKEN / KPL_USER_ID（写进 tradex-hub/.env）")
+    main_uid = (getattr(config, "KPL_USER_ID", "") or "").strip()
+    bid_tok = (getattr(config, "KPL_BIDDING_TOKEN", "") or "").strip()
+    bid_uid = (getattr(config, "KPL_BIDDING_USER_ID", "") or "").strip()
+    if not main_uid:
+        print("[未配置] 缺少 KPL_USER_ID / KPL_TOKEN（写进 tradex-hub/.env）")
         return 1
-    print(f"凭据: UserID={uid} Token={token[:6]}…{token[-4:]}（{len(token)} 位）")
+    if bid_tok and bid_uid:
+        print(f"竞价榜凭据: UserID={bid_uid} Token={bid_tok[:6]}…{bid_tok[-4:]}（覆盖项）")
+        if bid_uid != main_uid:
+            print(f"            ⚠️ 与主账号 {main_uid} 不同：仅竞价榜走这对，其余接口用主账号")
+    else:
+        tok = (getattr(config, "KPL_TOKEN", "") or "").strip()
+        print(f"竞价榜凭据: UserID={main_uid} Token={tok[:6]}…{tok[-4:]}（主账号）")
 
     tried = 0
     for day in _candidate_days(args.days):

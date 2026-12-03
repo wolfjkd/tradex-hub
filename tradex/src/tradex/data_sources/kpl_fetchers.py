@@ -339,6 +339,22 @@ def fetch_kpl_boards(date: str = "", **kwargs) -> pd.DataFrame:
 # 竞价涨停委买额 — kpl_bidding（MorningBiddingList）
 # ============================================================
 
+def _bidding_auth() -> dict[str, str]:
+    """竞价榜凭据：优先用 KPL_BIDDING_* 覆盖对，否则回落到主账号。
+
+    2026-12-03：自有账号在 App 内可见竞价榜，但同一接口经 HTTP 对该账号恒返回空
+    （域名/版本/分页/设备全部排除后仍空），而社区账号恒返回全部 156 行。在定位到
+    真实客户端差异前，允许竞价榜单独指向一对可用凭据，其余接口继续用主账号。
+    """
+    from tradex.config import config  # 延迟 import：确保 .env 已加载
+
+    token = str(getattr(config, "KPL_BIDDING_TOKEN", "") or "").strip()
+    user_id = str(getattr(config, "KPL_BIDDING_USER_ID", "") or "").strip()
+    if token and user_id:
+        return {"Token": token, "UserID": user_id}
+    return _auth_params()
+
+
 def fetch_kpl_bidding(date: str = "", **kwargs) -> pd.DataFrame:
     """KPL 竞价涨停委买额榜（9:15-9:25 竞价口径）。
 
@@ -352,7 +368,7 @@ def fetch_kpl_bidding(date: str = "", **kwargs) -> pd.DataFrame:
     Returns:
         DataFrame：列见 KPL_BIDDING_FIELDS。
     """
-    auth = _auth_params()
+    auth = _bidding_auth()
     day = _normalize_day(date)
     if day:
         payload = _kpl_get(

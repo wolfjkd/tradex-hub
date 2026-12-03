@@ -9,17 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+### Known issue（竞价榜的账号通道差异，2026-12-03）
+- **自有账号在 App 内可见竞价榜，但同一接口经 HTTP 对该账号恒返回空**：三种域名（apphwhq / apphq / apphwshhq）× 三页分页（Index 0/60/120）× 五种客户端版本 × 换设备，自有账号一律 0 行，社区账号一律 60/60/46 行。**分页合计 156，与官方 App「竞价 156」完全吻合** —— 数据源与接口均无误，差异只在账号被服务端识别的通道
+- 已排除：凭据错误（登录成功、Token 有效）、版本差异、设备差异、参数组合（`Type` 0–7、`PidType` 0–5）、请求方法（GET/POST）、`DeviceToken`/`ClientID` 补参
+- 结论修正：先前判为"账号权益未覆盖"，经老板提供 App 截图（同一账号、同样数字）证伪 —— **App 内可见即账号有权限，问题是 HTTP 通道对非 App 客户端不下发**，需抓一次真实客户端请求才能定位
+- 过渡方案：新增 `KPL_BIDDING_TOKEN`/`KPL_BIDDING_USER_ID` 覆盖项，**仅竞价榜**走这对凭据，其余 KPL 接口走主账号（自有账号 `241029`）。`.env` 已按此分流，看板实时 60 行、情绪读数正常。抓包定位后删除这两项即可回到单账号
+
 ### Added（KPL 自有账号登录，2026-12-03）
 - **`data_sources/kpl_auth.py`**：账号密码登录换取 `UserID`/`Token`（`applhb.longhuvip.com` + `c=Login2 a=LoginDo`，`Phone`/`Password` RSA 密文，`EncryptType=RSA`）。RSA 为 PKCS#1 v1.5 + 76 字符折行 Base64（与 App 报文一致），纯 Python modexp 实现，不引入 `cryptography`
 - **`scripts/kpl_login.py`**：`--write-env` 把登录结果写回 `.env`（有则替换、无则追加，不动其它行）；默认掩码 Token，`--show-token` 才明文
 - `config.py` 新增 `KPL_PHONE` / `KPL_PASSWORD`（仅本机 `.env`，已 gitignore；不落日志、不进仓库）
 - 实测：自有账号登录成功，`UserID=241029`、昵称 `wolfjkd`、Token 32 位、`EndTime` → **有效期至 2027-01-06 14:29（约 34 天）**。这同时校正了社区"约 2 个月"的传闻
 
-### Known issue（账号权益差异，2026-12-03）
-- **竞价榜按账号权益下发，非公开权限**：同一接口、同一套参数、同一 DeviceID，五个客户端版本组合（VerSion 5.20.0.2 / 5.23.0.4 / 6.3.20.0 / 6.4.20.1 / iOS 5.23.0.1）实测——自有账号恒为 0 行，社区账号恒为 60 行；同期自有账号的「历史涨停」正常返回（2 行），故不是账号不可用、不是凭据错、不是版本/设备差异
-- 自有账号登录返回 `VIPIcon=0`、`KaiPanB=30`，竞价榜属 App 内「行情-打板」模块。据此判定为**权益未覆盖该项**，需在 App 内确认是否需开通
-- 当前处理：`.env` 的 `KPL_USER_ID`/`KPL_TOKEN` 暂回退到可用账号以保证看板有数；`KPL_PHONE`/`KPL_PASSWORD` 保留，权益打通后 `python scripts/kpl_login.py --write-env` 一条命令切回自有账号
-
+### Added（KPL 凭据自检脚本，2026-12-03）
 - **`scripts/check_kpl_credential.py`**：判定 KPL 竞价榜凭据是否还有效。背景是上游对错误凭据**不做区分**——2026-12-03 实测五种形态（伪造 Token / 错 UserID / 只给 Token / 只给 UserID / 全缺）一律 `200 + errcode=0 + info=[]`，与"当天没有数据"完全同形，卡片长期空白时无法从日志区分。脚本改为看"最近数个工作日里有没有任何一天取到数据"，有即有效、全无即失效，退出码 0/1 可直接进 CI 或定时任务
 - 实测：真实凭据 `--days 6` → 12-02 命中 60 行、退出码 0；伪造 Token → 三个工作日全空、退出码 1
 - 注意：历史接口不接受当日日期（传今天回 `errcode=1020`），故窗口从「昨天」起算

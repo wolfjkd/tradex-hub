@@ -283,7 +283,7 @@ class TestFetchKplBidding:
         from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
 
         with (
-            patch("tradex.data_sources.kpl_fetchers._auth_params", return_value=self._AUTH),
+            patch("tradex.data_sources.kpl_fetchers._bidding_auth", return_value=self._AUTH),
             patch(
                 "tradex.data_sources.kpl_fetchers._kpl_get",
                 return_value={"errcode": "0", "info": [], "day": "2026-11-06"},
@@ -296,7 +296,7 @@ class TestFetchKplBidding:
         from tradex.data_sources.kpl_fetchers import KplBusinessError, fetch_kpl_bidding
 
         with patch(
-            "tradex.data_sources.kpl_fetchers._auth_params",
+            "tradex.data_sources.kpl_fetchers._bidding_auth",
             side_effect=KplBusinessError("KPL 竞价榜需要鉴权"),
         ):
             with pytest.raises(KplBusinessError):
@@ -307,7 +307,7 @@ class TestFetchKplBidding:
         from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
 
         with (
-            patch("tradex.data_sources.kpl_fetchers._auth_params", return_value=self._AUTH),
+            patch("tradex.data_sources.kpl_fetchers._bidding_auth", return_value=self._AUTH),
             patch(
                 "tradex.data_sources.kpl_fetchers._kpl_get",
                 return_value={"errcode": "0", "info": []},
@@ -319,6 +319,30 @@ class TestFetchKplBidding:
         assert params["UserID"] == "1"
         assert params["a"] == "MorningBiddingList"
 
+    def test_auth_override_preferred(self):
+        """配置了 KPL_BIDDING_* 覆盖对时，竞价榜只认这对（不动主账号）。"""
+        from tradex.config import config
+        from tradex.data_sources.kpl_fetchers import _bidding_auth
+
+        with (
+            patch.object(config, "KPL_BIDDING_TOKEN", "override-tok"),
+            patch.object(config, "KPL_BIDDING_USER_ID", "999"),
+        ):
+            assert _bidding_auth() == {"Token": "override-tok", "UserID": "999"}
+
+    def test_auth_override_absent_falls_back(self):
+        """未配置覆盖对时回落到主账号凭据。"""
+        from tradex.config import config
+        from tradex.data_sources.kpl_fetchers import _bidding_auth
+
+        with (
+            patch.object(config, "KPL_BIDDING_TOKEN", ""),
+            patch.object(config, "KPL_BIDDING_USER_ID", ""),
+            patch("tradex.data_sources.kpl_fetchers._auth_params",
+                  return_value={"Token": "main-tok", "UserID": "241029"}),
+        ):
+            assert _bidding_auth() == {"Token": "main-tok", "UserID": "241029"}
+
     def test_bidding_parse(self):
         from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
 
@@ -329,7 +353,7 @@ class TestFetchKplBidding:
              -4576167, "6天4板"],
         ]}
         with (
-            patch("tradex.data_sources.kpl_fetchers._auth_params", return_value=self._AUTH),
+            patch("tradex.data_sources.kpl_fetchers._bidding_auth", return_value=self._AUTH),
             patch(
                 "tradex.data_sources.kpl_fetchers._kpl_get",
                 return_value=payload,

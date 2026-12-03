@@ -93,7 +93,7 @@ class TestKplRestEndpoints:
         client = TestClient(_build_app())
         # 打桩：真网络 + 真凭据不进单测（CI 无 .env），只验「上游回空 → 200+[]」这条语义
         with (
-            patch.object(kpl_fetchers, "_auth_params", return_value={"Token": "t", "UserID": "1"}),
+            patch.object(kpl_fetchers, "_bidding_auth", return_value={"Token": "t", "UserID": "1"}),
             patch.object(kpl_fetchers, "_kpl_get", return_value={"errcode": "0", "info": []}),
         ):
             r = client.get("/api/v1/kpl/bidding", params={"date": "20261106"})
@@ -109,7 +109,7 @@ class TestKplRestEndpoints:
 
         client = TestClient(_build_app())
         with patch.object(
-            kpl_fetchers, "_auth_params", side_effect=kpl_fetchers.KplBusinessError("需 KPL_TOKEN")
+            kpl_fetchers, "_bidding_auth", side_effect=kpl_fetchers.KplBusinessError("需 KPL_TOKEN")
         ):
             r = client.get("/api/v1/kpl/bidding")
         assert r.status_code != 200
