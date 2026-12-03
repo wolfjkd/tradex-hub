@@ -84,13 +84,35 @@ class TestKplRestEndpoints:
         assert r.status_code == 400
 
     def test_bidding_empty_history_ok(self):
-        """历史竞价保留期短：空数据返回空列表而非报错。"""
+        """有凭据但当日无数据（非交易日/超保留期）→ 200 + 空列表，不报错。"""
+        from unittest.mock import patch
+
         from fastapi.testclient import TestClient
+        from tradex.data_sources import kpl_fetchers
 
         client = TestClient(_build_app())
-        r = client.get("/api/v1/kpl/bidding", params={"date": "20261106"})
+        # 打桩：真网络 + 真凭据不进单测（CI 无 .env），只验「上游回空 → 200+[]」这条语义
+        with (
+            patch.object(kpl_fetchers, "_auth_params", return_value={"Token": "t", "UserID": "1"}),
+            patch.object(kpl_fetchers, "_kpl_get", return_value={"errcode": "0", "info": []}),
+        ):
+            r = client.get("/api/v1/kpl/bidding", params={"date": "20261106"})
         assert r.status_code == 200
         assert r.json().get("data") == []
+
+    def test_bidding_missing_credentials_not_silent(self):
+        """缺凭据 → 不得回 200+[]：那正是被误读成"竞价期间没数据"的静默谎言。"""
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+        from tradex.data_sources import kpl_fetchers
+
+        client = TestClient(_build_app())
+        with patch.object(
+            kpl_fetchers, "_auth_params", side_effect=kpl_fetchers.KplBusinessError("需 KPL_TOKEN")
+        ):
+            r = client.get("/api/v1/kpl/bidding")
+        assert r.status_code != 200
 
     def test_source_failure_returns_502(self):
         """KPL 独占源挂掉 → 502 + X-ErrCode（韧性纪律：不静默空数据）。"""

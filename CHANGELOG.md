@@ -17,7 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ### Test
 - `tests/test_kpl_fetchers.py`：新增「缺鉴权抛 `KplBusinessError`」「鉴权参数确实进 query」两例，原两例补 `_auth_params` 打桩（不依赖本机 `.env`）；新增 network 冒烟 `test_real_bidding`——该测试的价值就是钉死"静默空表"：全部单测可绿而线上整卡空白
-- 本地：`pytest tests/test_kpl_fetchers.py -m "not network"` 25 passed；`-m network -k "bidding or sentiment"` 2 passed
+- `tests/test_kpl_tools.py`：`test_bidding_empty_history_ok` 由真网络改为打桩（CI 无 `.env` 必失败），语义收敛为「有凭据 + 上游回空 → 200+[]」；新增 `test_bidding_missing_credentials_not_silent`——缺凭据不得回 200+[]，否则等于把配置问题伪装成"竞价无数据"
+- 本地：`pytest tests/test_kpl_fetchers.py tests/test_kpl_tools.py -m "not network"` 34 passed；`-m network -k "bidding or sentiment"` 2 passed
+- 文档口径同步改正：`tools/kpl.py`（MCP 工具描述）、`api/routes/kpl.py`、`service/kpl_service.py`、`README.md` 四处"保留期极短/次日查不到"改为鉴权说明
 
 
 ---

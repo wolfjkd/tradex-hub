@@ -63,6 +63,6 @@ def boards(
 def bidding(
     date: str = Query("", description="交易日 YYYYMMDD，空 = 实时"),
 ) -> Envelope[list]:
-    """开盘啦竞价涨停委买额榜（历史保留期短，交易日盘中调用）。"""
+    """开盘啦竞价涨停委买额榜（9:15-9:25 竞价口径；上游强制鉴权，缺凭据静默空）。"""
     date = _validate_date(date)
     return serve_envelope(lambda: kpl_service.bidding(date=date))

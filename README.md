@@ -517,7 +517,7 @@ curl http://127.0.0.1:8000/mcp -X POST \
 | 本地部署 | 默认本地运行，不提供云服务；代理仅给 GitHub 用，国内 A 股数据源必须直连 |
 | 限流阈值 | 三层令牌桶阈值适用于通用场景；如需调整可通过环境变量 `TRADEX_RATE_LIMIT_GLOBAL` / `TRADEX_RATE_LIMIT_PER_IP` / `TRADEX_RATE_LIMIT_PER_ENDPOINT` 修改 |
 | 问财接入形态 | Web 端点被 TLS 指纹风控（浏览器环境校验），自建 WAP 通道 + hexin-v token（pywencai bundle.js 现生成）；单请求上限 2000 行 |
-| KPL 竞价历史 | 开盘啦竞价历史数据保留期极短（实测次日已查不到），交易日盘中调用价值最高 |
+| KPL 竞价榜 | 竞价涨停委买额（`MorningBiddingList`）上游**强制鉴权**：需 `KPL_TOKEN`/`KPL_USER_ID`，缺失或过期时上游回 `errcode=0` 但 `info=[]`（静默空，非"竞价无数据"）。历史可回溯数个交易日 |
 | 工具可见性 | `config/mcp_tool_profile.json`（黑名单）可精简 MCP 暴露数量；文件不入 git，缺失 = 全量 195 |
 
 ---

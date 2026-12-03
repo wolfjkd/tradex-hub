@@ -38,7 +38,7 @@ def boards(date: str = "") -> list[dict]:
 
 
 def bidding(date: str = "") -> list[dict]:
-    """竞价涨停委买额榜（历史保留期短，交易日盘中调用）。"""
+    """竞价涨停委买额榜（9:15-9:25 竞价口径；上游强制鉴权，缺凭据静默空）。"""
     df, _src = _router.route("kpl_bidding", date=date)
     if df is None or df.empty:
         return []
