@@ -34,19 +34,19 @@ def _isolate(monkeypatch, tmp_path):
 
 def test_catalog_shape():
     data = dash.get_mcp_catalog_data()
-    assert data["total"] == 201  # 2026-12-03 KPL 市场情绪页 +6（2026-11-30 FUTB-01 +1）
+    assert data["total"] == 202  # 2026-12-03 KPL 市场情绪页 +7（含破板股下钻）
     assert len(data["groups"]) == 27
     assert data["profile"] == "full"  # tmp 无 profile 文件 → full
     assert data["gateway_tools"] == 116
     names = [t["name"] for g in data["groups"] for t in g["tools"]]
-    assert len(names) == 201
+    assert len(names) == 202
 
 
 def test_apply_lean_writes_and_invalidates_cache(monkeypatch):
     monkeypatch.setattr(dash, "_TOOL_COUNT", 190)  # 预置缓存
     out = dash.apply_mcp_preset("lean")
     assert out["preset"] == "lean"
-    assert out["enabled"] == 125  # 201 - 76 hidden（KPL 组在 lean 禁用名单，6 个新工具一并隐藏）
+    assert out["enabled"] == 126  # 202 - 76 hidden（KPL 组在 lean 禁用名单，7 个新工具一并隐藏）
     assert dash._TOOL_COUNT is None  # 缓存已失效
     from tradex.tools import mcp_profile_io
 
@@ -60,7 +60,7 @@ def test_apply_lean_writes_and_invalidates_cache(monkeypatch):
 def test_apply_full_clears_hidden(monkeypatch):
     dash.apply_mcp_preset("lean")
     out = dash.apply_mcp_preset("full")
-    assert out["enabled"] == 201
+    assert out["enabled"] == 202
     from tradex.tools import mcp_profile_io
 
     written = json.loads(

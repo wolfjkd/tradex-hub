@@ -20,7 +20,7 @@ class TestServerSetup:
         2026-11-27 OFFSRC-00 P01：192→194（境外官方公告 2 工具），名沿旧账不改。
         2026-11-30 FUTB-01：194→195（期指升贴水 get_index_futures_basis），名沿旧账不改。"""
         tools = mcp_server._tool_manager._tools
-        assert len(tools) == 201, f"Expected 201 tools, got {len(tools)}"
+        assert len(tools) == 202, f"Expected 202 tools, got {len(tools)}"
 
     # ── V0.1–V0.6 六批手抄清单（QI-ARCH-16 处置注记，2026-11-22）──────────
     # 清单性质：按历史交付批次（V0.1–V0.6）逐批回归守卫——每批交付的工具必须
@@ -146,7 +146,7 @@ class TestServerSetup:
         2026-11-27 OFFSRC-00 P01 境外官方公告 +2（192→194）；2026-11-30 FUTB-01 期指升贴水 +1（194→195）.
         防重复注册回归。版本演进需同步更新本断言。"""
         tools = mcp_server._tool_manager._tools
-        assert len(tools) == 201
+        assert len(tools) == 202
 
     # ── QI-ARCH-16 集合断言（2026-11-22）：visibility_catalog.GROUPS ↔ 注册全集
     #    对账单点化——GROUPS 是 mcp_profile/TradeX 看板共用分组数据（自称单一
@@ -179,5 +179,5 @@ class TestServerSetup:
         互为双保险；此处直测 GROUPS/ALL_TOOLS 数据本体。"""
         from tradex.tools.visibility_catalog import ALL_TOOLS, GROUPS
         assert len(GROUPS) == 27, f"GROUPS 组数漂移: {len(GROUPS)}"
-        assert len(ALL_TOOLS) == 201, f"GROUPS 目录工具项数漂移: {len(ALL_TOOLS)}"
+        assert len(ALL_TOOLS) == 202, f"GROUPS 目录工具项数漂移: {len(ALL_TOOLS)}"
         assert len(set(ALL_TOOLS)) == len(ALL_TOOLS), "GROUPS 目录有重复工具名"

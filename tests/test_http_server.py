@@ -46,7 +46,7 @@ def test_health_ok():
     assert body["status"] == "ok"
     assert body["service"] == "tradex-mcp"
     assert body["version"]  # 非空即满足（版本由 VERSION 单一事实源驱动）
-    assert body["tools"] == 201  # 2026-12-03 KPL 情绪页 +6；此前 2026-11-30 FUTB-01 +1
+    assert body["tools"] == 202  # 2026-12-03 KPL 情绪页 +7；此前 2026-11-30 FUTB-01 +1
     assert body["uptime_seconds"] >= 0
 
 

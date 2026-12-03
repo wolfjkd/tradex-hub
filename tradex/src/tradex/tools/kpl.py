@@ -320,11 +320,44 @@ async def get_kpl_money_effect(days: int = 20) -> str:
     return mcp_serve("get_kpl_money_effect", _build, "获取KPL赚钱效应失败", dump=False)
 
 
+async def get_kpl_broken_board(date: str = "") -> str:
+    """
+    获取开盘啦破板（炸板）个股明细——「涨停表现」面板破板率的逐票下钻。
+
+    对应 App 点「今日涨停破板率 14.77%」进去的那张表，实时与历史都可用。
+    ⚠️ 行数会比破板率分母略少：本表只列**当前仍处破板状态**的票，
+    破板率的分母（ZhangTingPoBan.PBS）统计的是「当日曾破板」，已回封的不在表内
+    （2026-12-02 实测 27 行 vs PBS 29，差 2 为回封票）。
+
+    Args:
+        date: 交易日 YYYY-MM-DD/YYYYMMDD；空 = 实时。
+
+    Returns:
+        破板列表 JSON：code/name/price/pct_change/board_tags/main_net_inflow/
+        turnover/actual_circulation/actual_turnover_rate/amplitude/seal_before_break。
+    """
+    cache_key = f"kpl_broken_board:{date}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    def _build() -> str:
+        df, _src = _router.route("kpl_broken_board", date=date)
+        if df is None or df.empty:
+            return df_to_json(df)
+        result = df_to_json(df, max_rows=200)
+        ttl = TTL_DAILY if date else TTL_REALTIME
+        cache.set(cache_key, result, ttl)
+        return result
+
+    return mcp_serve("get_kpl_broken_board", _build, "获取KPL破板股失败", dump=False)
+
+
 def register(mcp: FastMCP):
     """注册 KPL 工具。
 
     QI-ARCH-02 全量上提（2026-11-19）：4 工具体模块级，引用注册。
-    2026-12-03 增补 6 个「市场情绪」页面板/序列工具（共 10）。"""
+    2026-12-03 增补 7 个「市场情绪」页面板/序列/下钻工具（共 11）。"""
     for _fn in (
         get_kpl_limit_up,
         get_kpl_sentiment,
@@ -336,5 +369,6 @@ def register(mcp: FastMCP):
         get_kpl_sentiment_history,
         get_kpl_break_rate_history,
         get_kpl_money_effect,
+        get_kpl_broken_board,
     ):
         mcp.tool()(_fn)

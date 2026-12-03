@@ -90,6 +90,23 @@ KPL_BOARD_FIELDS: dict[int, str] = {
     14: "institution_change",  # 机构增仓
 }
 
+# 破板（炸板）行字段映射（18 位；2026-12-03 实测 + ken196502 仓库逐位注释交叉核对）
+KPL_BROKEN_FIELDS: dict[int, str] = {
+    0: "code",
+    1: "name",
+    4: "price",                # 现价（元）
+    5: "pct_change",           # 当日涨幅（%）
+    6: "board_tags",           # 题材/板块串（顿号分隔）
+    7: "main_net_inflow",      # 主力净额（元，常为 0）
+    8: "main_buy",
+    9: "main_sell",
+    10: "turnover",            # 成交额（元）
+    11: "actual_circulation",  # 实际流通（元）
+    12: "actual_turnover_rate",  # 实际换手（%）
+    14: "amplitude",           # 振幅（%）
+    17: "seal_before_break",   # 炸板前封单（元）
+}
+
 # 竞价行字段映射（17 位；来源：文档示例 19 逐位注释）
 KPL_BIDDING_FIELDS: dict[int, str] = {
     0: "code",
@@ -752,7 +769,8 @@ def fetch_kpl_limit_up_perf(date: str = "", **kwargs) -> dict[str, Any]:
     Returns:
         dict：``limit_up_today/prev``、``seal_rate_today/prev``、``limit_down_today/prev``、
         ``break_rate_today``（%）、``broken_count_today``、
-        ``ladder``（一板/二板/三板/四板/高度板数量）、``ladder_rates``（连板率%）、
+        ``ladder``（一板/二板/三板/四板/高度板数量，**盘中亦可得**，走 DailyLimitIndex）、
+        ``ladder_rates``（连板晋级率%）、
         ``yest_limit_up_perf``/``yest_ladder_perf``/``yest_broken_perf``、
         ``text`` 上游点评、``intraday_missing`` 缺失字段说明。
     """
@@ -772,6 +790,31 @@ def fetch_kpl_limit_up_perf(date: str = "", **kwargs) -> dict[str, Any]:
     prev_day = ""
     # 历史模式取「查询日之前」的交易日；实时模式取最近已收盘日
     prev_day = _prev_trading_day(before=day if day else "")
+
+    # ── 天梯（一板~高度板）：独立接口 DailyLimitIndex，**实时与历史都可用** ──
+    # 2026-12-03 实测：盘中实时返回 [62,10,1,0,2]，与 App 面板逐格一致；
+    # 且与历史 ZhangTingExpression 前 5 位同源同值（12-02: [73,6,1,2,3] 两边一致）。
+    # 这条推翻了早先「盘中天梯只能走 socket」的判断——那条只适用于连板率与昨日表现。
+    try:
+        if day:
+            idx = _kpl_get(
+                KPL_HIS,
+                _common_params("w47", "6.2.20.2", a="DailyLimitIndex",
+                               c="HisHomeDingPan", Day=day),
+            ).get("info") or []
+        else:
+            idx = _kpl_get(
+                KPL_SHHQ,
+                _common_params("w43", "5.22.0.2", a="DailyLimitIndex", c="HomeDingPan"),
+            ).get("info") or []
+        if isinstance(idx, list) and len(idx) >= 5:
+            out["ladder"] = {
+                "first": _to_int(idx[0]), "second": _to_int(idx[1]),
+                "third": _to_int(idx[2]), "fourth": _to_int(idx[3]),
+                "high": _to_int(idx[4]),
+            }
+    except Exception as exc:  # noqa: BLE001 - 天梯失败不拖垮主读数
+        logger.debug("DailyLimitIndex 失败: %s", exc)
 
     if day:
         # ── 历史模式：一次拿全 ──
@@ -811,8 +854,9 @@ def fetch_kpl_limit_up_perf(date: str = "", **kwargs) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             logger.debug("break_rate 实时失败: %s", exc)
         out["intraday_missing"] = (
-            "盘中天梯/连板率/昨日表现需 socket（HTTP 仅收盘后提供），"
-            "当前仅给涨停板数/封板率/破板率"
+            "连板晋级率与昨日涨停/连板/破板今表现由 ZhangTingExpression 提供，"
+            "盘中该接口回反爬占位串（App 走 socket）→ 收盘后可查；"
+            "天梯已由 DailyLimitIndex 盘中给出，不受此限"
         )
 
     # ── 昨日对照（无论实时/历史都用已收盘日，稳定可得）
@@ -857,13 +901,15 @@ def _fill_expression(out: dict[str, Any], expr: Any) -> None:
             return float(v)
         except (TypeError, ValueError):
             return 0.0
-    out["ladder"] = {
-        "first": _to_int(expr[0]),      # 一板
-        "second": _to_int(expr[1]),     # 二板
-        "third": _to_int(expr[2]),      # 三板
-        "fourth": _to_int(expr[3]),     # 四板
-        "high": _to_int(expr[4]),       # 高度板
-    }
+    if not out.get("ladder"):
+        # 兜底：DailyLimitIndex 未取到时用 Expressing 前 5 位（两源实测同值）
+        out["ladder"] = {
+            "first": _to_int(expr[0]),      # 一板
+            "second": _to_int(expr[1]),     # 二板
+            "third": _to_int(expr[2]),      # 三板
+            "fourth": _to_int(expr[3]),     # 四板
+            "high": _to_int(expr[4]),       # 高度板
+        }
     out["ladder_rates"] = {
         "second": f(expr[5]),           # 二板晋级率%
         "third": f(expr[6]),
@@ -999,3 +1045,44 @@ def fetch_kpl_money_effect(days: int = 20, **kwargs) -> pd.DataFrame:
             "profit_rate": _to_float(it.get("YLL")),
         })
     return pd.DataFrame(recs)
+
+
+def fetch_kpl_broken_board(date: str = "", **kwargs) -> pd.DataFrame:
+    """破板（炸板）个股明细 —— 「涨停表现」面板破板率的逐票下钻。
+
+    对应 App 点「今日涨停破板率 14.77%」进的那张表。实时与历史都可用
+    （2026-12-03 实测：盘中即返 13 行，与 ZhangTingPoBan.PBS=13 一致）。
+
+    Args:
+        date: 交易日 ``YYYY-MM-DD``/``YYYYMMDD``；空 = 实时。
+
+    Returns:
+        DataFrame：列见 ``KPL_BROKEN_FIELDS``（code/name/price/pct_change/
+        board_tags/main_net_inflow/turnover/actual_circulation/
+        actual_turnover_rate/amplitude/seal_before_break）。
+
+    Raises:
+        RuntimeError: 应答结构异常；当日无破板时返回空 DataFrame（不是错误）。
+    """
+    day = _normalize_day(date)
+    params = {
+        "Index": "0", "Order": "1", "PidType": "1", "Type": "5", "st": "1000",
+    }
+    if day:
+        payload = _kpl_get(
+            KPL_HIS,
+            _common_params("w47", "6.2.20.2", a="DailyLimitPerformance2",
+                           c="HisHomeDingPan", Day=day, **params),
+        )
+    else:
+        payload = _kpl_get(
+            KPL_SHHQ,
+            _common_params("w43", "5.22.0.2", a="DailyLimitPerformance2",
+                           c="HomeDingPan", **params),
+        )
+    info = payload.get("info") or []
+    # 结构：[ [行, 行, ...] ]（单元素包裹），与涨停池同款
+    rows = info[0] if info and isinstance(info[0], list) and info[0] and isinstance(info[0][0], list) else info
+    if not rows:
+        return pd.DataFrame(columns=list(KPL_BROKEN_FIELDS.values()))
+    return _rows_to_df(rows, KPL_BROKEN_FIELDS)

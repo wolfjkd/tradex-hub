@@ -36,6 +36,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         "get_kpl_sentiment_history",  # 综合强度/涨停家数/连板高度历史
         "get_kpl_break_rate_history",  # 破板率历史序列
         "get_kpl_money_effect",      # 赚钱效应（成功率/盈利率）
+        "get_kpl_broken_board",      # 破板股明细（破板率下钻）
     ]),
     ("短线读数（复盘主力）", "情绪四项/每日读数/周期/梯队/题材/首板/成交额榜等", [
         "get_shortline_emotion", "get_shortline_daily", "get_shortline_cycle",

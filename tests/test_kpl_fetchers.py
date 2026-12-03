@@ -640,3 +640,84 @@ class TestMoodToolsRegistered:
         for t in ("kpl_market_capacity", "kpl_market_breadth", "kpl_limit_up_perf",
                   "kpl_sentiment_history", "kpl_break_rate_history", "kpl_money_effect"):
             assert t in r._sources, f"{t} 未注册进 SmartRouter"
+
+
+class TestBrokenBoardAndLadder:
+    """破板股下钻 + 天梯独立接口（2026-12-03 修正：天梯盘中亦可取）。"""
+
+    def test_ladder_from_daily_limit_index_realtime(self, monkeypatch):
+        """DailyLimitIndex 实时返回 [62,10,1,0,2]，须落进 ladder 且不依赖收盘。"""
+        from tradex.data_sources import kpl_fetchers as k
+
+        def fake_get(base, params):
+            a = params.get("a")
+            if a == "DailyLimitIndex":
+                return {"info": [62, 10, 1, 0, 2]}
+            if a == "ChangeStatistics":
+                return {"info": [{"Day": "2026-12-02"}]}
+            if a == "MarketStockZDNum":
+                return {"info": {"SJZT": "75", "SJDT": "0"}}
+            if a == "ZhangTingPoBan":
+                return {"info": {"Day": "2026-12-03", "PBS": "13", "TZB": "14.7727"}}
+            if a == "HisZhangFuDetail":
+                return {"info": {"SJZT": "85", "SJDT": "0"}, "date": "2026-12-02"}
+            return {}
+
+        monkeypatch.setattr(k, "_kpl_get", fake_get)
+        out = k.fetch_kpl_limit_up_perf()
+        assert out["ladder"] == {"first": 62, "second": 10, "third": 1,
+                                 "fourth": 0, "high": 2}
+        # 连板率仍只有收盘后可得，必须如实标注而不是静默
+        assert out["ladder_rates"] is None
+        assert "DailyLimitIndex" in out["intraday_missing"]
+
+    def test_ladder_index_matches_expression_first_five(self, monkeypatch):
+        """两源同值交叉校验：DailyLimitIndex 与 ZhangTingExpression 前 5 位一致。"""
+        from tradex.data_sources import kpl_fetchers as k
+
+        def fake_get(base, params):
+            a = params.get("a")
+            if a == "DailyLimitIndex":
+                return {"info": [73, 6, 1, 2, 3]}
+            if a == "ChangeStatistics":
+                return {"info": [{"Day": "2026-12-01"}]}
+            if a == "HisZhangFuDetail":
+                return {"info": {"SJZT": "85", "SJDT": "0"}, "date": "2026-12-02"}
+            if a == "ZhangTingExpression":
+                return {"info": [73, 6, 1, 2, 3, 13.63, 14.28, 18.18, 75,
+                                 25.43, 2.72, 4.97, 2.51, "题材存在炒作机会"]}
+            if a == "ZhangTingPoBan":
+                return {"info": [{"Day": "2026-12-02", "PBS": "29", "TZB": "25.4386"}]}
+            return {}
+
+        monkeypatch.setattr(k, "_kpl_get", fake_get)
+        out = k.fetch_kpl_limit_up_perf(date="2026-12-02")
+        expr = [73, 6, 1, 2, 3]
+        assert [out["ladder"][x] for x in ("first", "second", "third", "fourth", "high")] == expr
+
+    def test_broken_board_field_mapping(self, monkeypatch):
+        """破板行 18 位 → 命名列（2026-12-03 实测样本：安车检测）。"""
+        from tradex.data_sources import kpl_fetchers as k
+
+        row = ["300572", "安车检测", 0, "", 25.92, 18.79, "汽车检测、实控人变更",
+               36429475, 239854910, -203425435, 479214655, 4324133045, 11.34,
+               1796267412, 20.76, "", 1, 137401024]
+        monkeypatch.setattr(k, "_kpl_get", lambda *a, **kw: {"info": [[row]]})
+        df = k.fetch_kpl_broken_board()
+        assert len(df) == 1
+        r = df.iloc[0]
+        assert r["code"] == "300572"
+        assert r["price"] == 25.92
+        assert r["pct_change"] == 18.79
+        assert r["board_tags"] == "汽车检测、实控人变更"
+        assert r["seal_before_break"] == 137401024
+        assert r["amplitude"] == 20.76
+
+    def test_broken_board_empty_is_empty_df_not_error(self, monkeypatch):
+        """无破板的交易日应返回空表（列齐全），不是异常。"""
+        from tradex.data_sources import kpl_fetchers as k
+
+        monkeypatch.setattr(k, "_kpl_get", lambda *a, **kw: {"info": []})
+        df = k.fetch_kpl_broken_board()
+        assert df.empty
+        assert "seal_before_break" in df.columns

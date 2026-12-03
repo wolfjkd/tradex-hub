@@ -273,6 +273,7 @@ _SOURCE_TABLE: tuple[tuple[str, str, object, int, bool], ...] = (
     ("kpl_sentiment_history", "kpl", kpl.fetch_kpl_sentiment_history, 1, True),
     ("kpl_break_rate_history", "kpl", kpl.fetch_kpl_break_rate_history, 1, True),
     ("kpl_money_effect", "kpl", kpl.fetch_kpl_money_effect, 1, True),
+    ("kpl_broken_board", "kpl", kpl.fetch_kpl_broken_board, 1, True),
 # ════════════════════════════════════════════════════════════════════
 # SP-2026-09-23-001 数据源大扩充：一次性注册全部新类型 + 备源
 # 设计原则：
