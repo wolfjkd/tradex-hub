@@ -103,6 +103,14 @@ class Config:
     KPL_USER_ID: str = _get_env("KPL_USER_ID", "")
     """开盘啦（KPL）账号 UserID，与 KPL_TOKEN 配对使用（竞价接口必需）"""
 
+    KPL_PHONE: str = _get_env("KPL_PHONE", "")
+    """开盘啦账号手机号（自有账号）。与 KPL_PASSWORD 同时配置时，可用
+    ``scripts/kpl_login.py`` 登录换取 Token，实现凭据自动续期，不必手工抓包。"""
+
+    KPL_PASSWORD: str = _get_env("KPL_PASSWORD", "")
+    """开盘啦账号密码（明文，仅存本机 .env，已 gitignore）。登录时由 kpl_auth 做
+    RSA 加密后上送，不落日志、不进仓库。"""
+
     # ── 智能路由 ────────────────────────────────────────────
     ROUTER_HEALTH_CHECK_INTERVAL: int = _get_env("ROUTER_HEALTH_CHECK_INTERVAL", 60, int)
     """健康检查间隔（秒）"""
