@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+### Added（KPL 凭据自检脚本，2026-12-03）
+- **`scripts/check_kpl_credential.py`**：判定 KPL 竞价榜凭据是否还有效。背景是上游对错误凭据**不做区分**——2026-12-03 实测五种形态（伪造 Token / 错 UserID / 只给 Token / 只给 UserID / 全缺）一律 `200 + errcode=0 + info=[]`，与"当天没有数据"完全同形，卡片长期空白时无法从日志区分。脚本改为看"最近数个工作日里有没有任何一天取到数据"，有即有效、全无即失效，退出码 0/1 可直接进 CI 或定时任务
+- 实测：真实凭据 `--days 6` → 12-02 命中 60 行、退出码 0；伪造 Token → 三个工作日全空、退出码 1
+- 注意：历史接口不接受当日日期（传今天回 `errcode=1020`），故窗口从「昨天」起算
+
 ### Fixed（KPL 竞价榜静默空表，2026-12-03）
 - **`fetch_kpl_bidding` 补鉴权，修复"竞价榜恒为空"**：开盘啦 `MorningBiddingList`（实时 `HomeDingPan` / 历史 `HisHomeDingPan`）强制校验 `Token`+`UserID`，**缺失时上游仍回 `errcode=0`、`info=[]`**，与"非交易日无数据"无法从响应区分。2026-12-03 竞价时段实测：无鉴权时实时 `PidType=0..5` × `Type=1..5` 全空、历史 4 个交易日全空；补鉴权后实时 60 行、历史 60 行。此前情绪/涨停/板块接口均免鉴权，故其它 KPL 卡一直正常，掩盖了本接口的差异
 - 新增 `KplBusinessError` 分支：凭据未配置时**显式抛业务异常**（`smart_router` 按类名含 `Business` 归为 business 失败，不计连败/拉黑），不再返回能骗过调用方的空表
