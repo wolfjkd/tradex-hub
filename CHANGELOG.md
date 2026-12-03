@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ### Known issue（竞价榜的账号通道差异，2026-12-03）
 - **自有账号在 App 内可见竞价榜，但同一接口经 HTTP 对该账号恒返回空**：三种域名（apphwhq / apphq / apphwshhq）× 三页分页（Index 0/60/120）× 五种客户端版本 × 换设备，自有账号一律 0 行，社区账号一律 60/60/46 行。**分页合计 156，与官方 App「竞价 156」完全吻合** —— 数据源与接口均无误，差异只在账号被服务端识别的通道
-- 已排除：凭据错误（登录成功、Token 有效）、版本差异、设备差异、参数组合（`Type` 0–7、`PidType` 0–5）、请求方法（GET/POST）、`DeviceToken`/`ClientID` 补参
+- 已排除：凭据错误（登录成功、Token 有效）、版本差异、设备差异、参数组合（`Type` 0–7、`PidType` 0–5）、请求方法（GET/POST）、`DeviceToken`/`ClientID` 补参、**User-Agent**（App 6.4/6.3 安卓 OkHttp、5.23 iOS Alamofire、旧 Dalvik 四者结果一致）。附带发现：换成**浏览器 UA** 时连社区账号也返回 0 行 —— UA 是服务端的一道独立判断，但与账号差异无关
 - 结论修正：先前判为"账号权益未覆盖"，经老板提供 App 截图（同一账号、同样数字）证伪 —— **App 内可见即账号有权限，问题是 HTTP 通道对非 App 客户端不下发**，需抓一次真实客户端请求才能定位
 - 过渡方案：新增 `KPL_BIDDING_TOKEN`/`KPL_BIDDING_USER_ID` 覆盖项，**仅竞价榜**走这对凭据，其余 KPL 接口走主账号（自有账号 `241029`）。`.env` 已按此分流，看板实时 60 行、情绪读数正常。抓包定位后删除这两项即可回到单账号
 
