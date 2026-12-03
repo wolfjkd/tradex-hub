@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+### Fixed（KPL 竞价榜静默空表，2026-12-03）
+- **`fetch_kpl_bidding` 补鉴权，修复"竞价榜恒为空"**：开盘啦 `MorningBiddingList`（实时 `HomeDingPan` / 历史 `HisHomeDingPan`）强制校验 `Token`+`UserID`，**缺失时上游仍回 `errcode=0`、`info=[]`**，与"非交易日无数据"无法从响应区分。2026-12-03 竞价时段实测：无鉴权时实时 `PidType=0..5` × `Type=1..5` 全空、历史 4 个交易日全空；补鉴权后实时 60 行、历史 60 行。此前情绪/涨停/板块接口均免鉴权，故其它 KPL 卡一直正常，掩盖了本接口的差异
+- 新增 `KplBusinessError` 分支：凭据未配置时**显式抛业务异常**（`smart_router` 按类名含 `Business` 归为 business 失败，不计连败/拉黑），不再返回能骗过调用方的空表
+- 凭据走 `KPL_TOKEN`/`KPL_USER_ID`（`config.py` 新增两项 + `.env`），**不硬编码**：本仓为 public，且 Token 系账号登录态、会过期；过期后表现与未配置相同（静默空），需换新值
+- 纠正文档口径：**"竞价历史保留期极短"不成立**——实测 2026-12-03 可查 12-02、12-01（各 60 行），更早的 11-28 为空系非交易日；模块 docstring 与 `fetch_kpl_bidding` 说明同步改正
+
+### Test
+- `tests/test_kpl_fetchers.py`：新增「缺鉴权抛 `KplBusinessError`」「鉴权参数确实进 query」两例，原两例补 `_auth_params` 打桩（不依赖本机 `.env`）；新增 network 冒烟 `test_real_bidding`——该测试的价值就是钉死"静默空表"：全部单测可绿而线上整卡空白
+- 本地：`pytest tests/test_kpl_fetchers.py -m "not network"` 25 passed；`-m network -k "bidding or sentiment"` 2 passed
+
+
 ---
 
 ## [3.11.0] - 2026-12-01（eltdx 3.3.7 依赖升级 + 质量卫生批 + FUTBASIS 期指升贴水下沉）

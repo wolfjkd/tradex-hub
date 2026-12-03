@@ -15,7 +15,13 @@ GitHub 开源抓包文档（LowellLee/kpl 的 KPL接口.md 等），并于 2026-
   - 涨停行是无字段名的位置数组（实测 23 位；文档注释 21 位），字段映射
     见 KPL_LIMIT_UP_FIELDS，尾部未知位不消费。
   - DeviceID/Token 用社区文档样例值即可（多数接口不校验其真实性）。
-  - 竞价历史数据保留期短（实测 2026-11-06 在 11-07 已查不到，info=[]）。
+  - **竞价榜是例外**：``MorningBiddingList`` 强制校验 ``Token`` + ``UserID``，
+    缺失时上游照样回 errcode=0 但 info 恒为空（2026-12-03 竞价时段实测，
+    实时 6 种 PidType/Type 组合、历史 4 个交易日全部为空；补上鉴权后
+    实时 60 行、历史 60 行）。鉴权值走 ``KPL_TOKEN``/``KPL_USER_ID`` 环境变量，
+    不硬编码 —— 本仓为公开仓，且 Token 系他人账号凭据、会过期。
+  - 历史保留期实测至少覆盖 2 个交易日（2026-12-03 查 12-02、12-01 均有 60 行），
+    更早的 2026-11-28（周六）为空属非交易日，非保留期问题。
 
 设计原则：
   - 失败抛异常由 SmartRouter 记账降级（2026-09-28 审计纪律）
@@ -168,6 +174,27 @@ def _common_params(apiv: str, version: str, **extra: Any) -> dict[str, Any]:
     }
 
 
+def _auth_params() -> dict[str, str]:
+    """竞价榜鉴权参数（Token + UserID 必须成对出现）。
+
+    竞价榜是 KPL 里少数强制鉴权的接口：缺 Token 不报错、只静默返回空列表，
+    因此这里改为显式抛业务异常，让上层报"未配置"而不是"无数据"。
+
+    Raises:
+        KplBusinessError: 未配置 KPL_TOKEN / KPL_USER_ID。
+    """
+    from tradex.config import config  # 延迟 import：确保 .env 已加载
+
+    token = str(getattr(config, "KPL_TOKEN", "") or "").strip()
+    user_id = str(getattr(config, "KPL_USER_ID", "") or "").strip()
+    if not token or not user_id:
+        raise KplBusinessError(
+            "KPL 竞价榜需要鉴权：请在 .env 配置 KPL_TOKEN 与 KPL_USER_ID"
+            "（缺值时上游静默返回空列表，不报错）"
+        )
+    return {"Token": token, "UserID": user_id}
+
+
 # ============================================================
 # 涨停复盘 — kpl_limit_up（实时 + 历史，PidType 1~5）
 # ============================================================
@@ -315,7 +342,9 @@ def fetch_kpl_boards(date: str = "", **kwargs) -> pd.DataFrame:
 def fetch_kpl_bidding(date: str = "", **kwargs) -> pd.DataFrame:
     """KPL 竞价涨停委买额榜（9:15-9:25 竞价口径）。
 
-    ⚠️ 历史数据保留期短（实测 2026-11-06 在次日已查不到），交易日盘中调用。
+    ⚠️ 本接口**强制鉴权**：缺 KPL_TOKEN/KPL_USER_ID 时上游静默返回空列表
+    （errcode=0，info=[]），看起来像"竞价期间没数据"。见 ``_auth_params``。
+    历史保留期实测覆盖最近数个交易日，跨周/跨月查不到属正常。
 
     Args:
         date: 交易日 ``YYYY-MM-DD``；空 = 实时。
@@ -323,20 +352,21 @@ def fetch_kpl_bidding(date: str = "", **kwargs) -> pd.DataFrame:
     Returns:
         DataFrame：列见 KPL_BIDDING_FIELDS。
     """
+    auth = _auth_params()
     day = _normalize_day(date)
     if day:
         payload = _kpl_get(
             KPL_HIS,
             _common_params("w41", "5.20.0.2", Order="1", st="60",
                            a="MorningBiddingList", c="HisHomeDingPan",
-                           Index="0", PidType="0", Date=day, Type="4"),
+                           Index="0", PidType="0", Date=day, Type="4", **auth),
         )
     else:
         payload = _kpl_get(
             KPL_HWHQ,
             _common_params("w41", "5.20.0.2", Order="1", st="60",
                            a="MorningBiddingList", c="HomeDingPan",
-                           Index="0", PidType="0", Type="4"),
+                           Index="0", PidType="0", Type="4", **auth),
         )
     rows = payload.get("info") or []
     return _rows_to_df(rows, KPL_BIDDING_FIELDS)

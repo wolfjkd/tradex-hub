@@ -92,6 +92,17 @@ class Config:
     ELTDX_SERVER: str = _get_env("ELTDX_SERVER", "auto")
     """通达信服务器地址，auto 表示自动选择最优"""
 
+    KPL_TOKEN: str = _get_env("KPL_TOKEN", "")
+    """开盘啦（KPL）竞价接口鉴权 Token。
+
+    ⚠️ 竞价榜（MorningBiddingList）与情绪/涨停榜不同，**强制校验 Token+UserID**：
+    缺失时上游仍回 errcode=0，但 info 恒为空（2026-12-03 实测）—— 静默无数据，
+    极易被误判为"竞价期间没数据"。留空即视为未配置，fetch 层抛 KplBusinessError。
+    取自 KPL App 登录态，会过期；过期后同样静默空，需换新值。"""
+
+    KPL_USER_ID: str = _get_env("KPL_USER_ID", "")
+    """开盘啦（KPL）账号 UserID，与 KPL_TOKEN 配对使用（竞价接口必需）"""
+
     # ── 智能路由 ────────────────────────────────────────────
     ROUTER_HEALTH_CHECK_INTERVAL: int = _get_env("ROUTER_HEALTH_CHECK_INTERVAL", 60, int)
     """健康检查间隔（秒）"""

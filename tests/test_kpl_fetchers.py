@@ -274,15 +274,50 @@ class TestFetchKplBoards:
 
 
 class TestFetchKplBidding:
+    # 竞价榜强制鉴权（2026-12-03 实测：缺 Token 上游静默返回 info=[]），
+    # 单测统一打桩，避免依赖本机 .env / 真实账号凭据。
+    _AUTH = {"Token": "test-token", "UserID": "1"}
+
     def test_empty_history_returns_empty(self):
-        """历史竞价数据保留期短：info=[] 返回空表不抛错。"""
+        """历史 info=[] 返回空表不抛错（非交易日/超保留期属正常）。"""
         from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
 
-        with patch(
-            "tradex.data_sources.kpl_fetchers._kpl_get",
-            return_value={"errcode": "0", "info": [], "day": "2026-11-06"},
+        with (
+            patch("tradex.data_sources.kpl_fetchers._auth_params", return_value=self._AUTH),
+            patch(
+                "tradex.data_sources.kpl_fetchers._kpl_get",
+                return_value={"errcode": "0", "info": [], "day": "2026-11-06"},
+            ),
         ):
             assert fetch_kpl_bidding(date="20261106").empty
+
+    def test_missing_auth_raises_business_error(self):
+        """未配置 KPL_TOKEN/KPL_USER_ID → 抛业务异常，而不是静默空表。"""
+        from tradex.data_sources.kpl_fetchers import KplBusinessError, fetch_kpl_bidding
+
+        with patch(
+            "tradex.data_sources.kpl_fetchers._auth_params",
+            side_effect=KplBusinessError("KPL 竞价榜需要鉴权"),
+        ):
+            with pytest.raises(KplBusinessError):
+                fetch_kpl_bidding()
+
+    def test_auth_params_passed_to_upstream(self):
+        """鉴权参数必须真的进 query（缺了就是空榜）。"""
+        from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
+
+        with (
+            patch("tradex.data_sources.kpl_fetchers._auth_params", return_value=self._AUTH),
+            patch(
+                "tradex.data_sources.kpl_fetchers._kpl_get",
+                return_value={"errcode": "0", "info": []},
+            ) as m_get,
+        ):
+            fetch_kpl_bidding()
+        params = m_get.call_args[0][1]
+        assert params["Token"] == "test-token"
+        assert params["UserID"] == "1"
+        assert params["a"] == "MorningBiddingList"
 
     def test_bidding_parse(self):
         from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding
@@ -293,9 +328,12 @@ class TestFetchKplBidding:
              "实控人变更、酿酒", 2547574181, 12878114, 17454281,
              -4576167, "6天4板"],
         ]}
-        with patch(
-            "tradex.data_sources.kpl_fetchers._kpl_get",
-            return_value=payload,
+        with (
+            patch("tradex.data_sources.kpl_fetchers._auth_params", return_value=self._AUTH),
+            patch(
+                "tradex.data_sources.kpl_fetchers._kpl_get",
+                return_value=payload,
+            ),
         ):
             df = fetch_kpl_bidding()
         assert df.iloc[0]["code"] == "002969"
@@ -334,3 +372,21 @@ class TestKplNetworkSmoke:
         # 2026-11-07 实测口径：ZSType=7 精选板块混有非 801 代码行（指数类），
         # 断言「存在 801 概念板块」而非「全部为 801」
         assert codes.str.startswith("801").any()
+
+    def test_real_bidding(self):
+        """竞价榜必须真出数——本测试的价值就是钉死"静默空表"这个坑。
+
+        2026-12-03：缺 Token 时上游回 errcode=0 + info=[]，全部单测照样绿，
+        只有真实联网才能发现整张卡长期空白。
+        """
+        import pytest as _pytest
+
+        from tradex.data_sources.kpl_fetchers import KplBusinessError, fetch_kpl_bidding
+
+        try:
+            df = fetch_kpl_bidding()
+        except KplBusinessError as e:
+            _pytest.skip(f"未配置 KPL_TOKEN/KPL_USER_ID：{e}")
+        assert not df.empty, "竞价榜返回空：检查 KPL_TOKEN 是否过期（过期同样静默空）"
+        assert "bid_buy_amount" in df.columns
+        assert df["code"].notna().all()
