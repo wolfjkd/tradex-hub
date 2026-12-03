@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+### Added（KPL 市场情绪页三面板 + 情绪序列，2026-12-03）
+- **6 个新数据源类型 + 6 个新 MCP 工具**（工具数 **195→201**，类型 118→124，注册 163→169），对应开盘啦 App「市场情绪」页老板截图的三块面板：
+  - `kpl_market_capacity` / `get_kpl_market_capacity` — **市场量能**：实际量能（万元→亿）、**预测量能**（`ycln`/`yclnstr`，服务端直出，非客户端算）、昨同刻/昨全天/前日全天、分时 `trends` 每点带当刻预测。`Type` 支持沪深/上证/创业板/北证/沪深京/科创板六档
+  - `kpl_market_breadth` / `get_kpl_market_breadth` — **涨跌统计**：11 档分布（涨停/>10%/10~7%/7~3%/3~0%/平/0~3%/3~7%/7~10%/10%</跌停）、实际涨跌停（过滤 ST）、ST 涨跌停单列、涨跌家数、人气短语
+  - `kpl_limit_up_perf` / `get_kpl_limit_up_perf` — **涨停表现**：涨停板/封板率/跌停板 今日·昨日、天梯（一~高度板）、连板晋级率、今日破板率、昨日涨停/连板/破板今表现
+  - `kpl_sentiment_history` / `get_kpl_sentiment_history` — 综合强度/涨停家数/连板高度/跌停家数历史序列
+  - `kpl_break_rate_history` / `get_kpl_break_rate_history` — 破板率 + 破板家数历史序列
+  - `kpl_money_effect` / `get_kpl_money_effect` — 赚钱效应（成功率/盈利率）
+- **`docs/KPL_API_MAP.md`**：三面板→接口映射（含截图实值逐字段对账）+ 八仓库盘点 + 未接入接口及理由，作为接 KPL 的唯一查表口径
+- 口径纯函数化（可单测）：`wan_to_yi`（万元→亿，锚点 104557071→10455.71 亿）、`parse_yi_str`、`breadth_buckets`（11 档聚合，锚点 78/19/40/552/3435/158/1130/148/15/1/0）、`seal_rate`（封板率 = 100 − 破板率，交叉验证 74.56%/63.11% 对得上 `HisDaBanHeadInfo.tFengBan/lFengBan`）
+- 三条上游硬事实写入代码注释与文档：①历史域查当日恒 `errcode=1020`（数据未发布，非源故障）；②盘中 `ZhangTingExpression`/`DaBanHeadInfo` 回 `longhuvip.com` 反爬占位串（App 走 socket），故盘中 `ladder` 为 null 并附 `intraday_missing` 说明；③日期参数名两族不统一（量能族 `Date=YYYYMMDD`，涨跌统计/涨停表现族 `Day=YYYY-MM-DD`）
+- 新增 20 个单测（纯函数口径 + 录制应答结构契约 + 「今昨封板率不得同值」回归锁）；README/`docs/MCP_TOOLS.md`/计数断言四处一体同步
+
 ### Known issue（竞价榜的账号通道差异，2026-12-03）
 - **自有账号在 App 内可见竞价榜，但同一接口经 HTTP 对该账号恒返回空**：三种域名（apphwhq / apphq / apphwshhq）× 三页分页（Index 0/60/120）× 五种客户端版本 × 换设备，自有账号一律 0 行，社区账号一律 60/60/46 行。**分页合计 156，与官方 App「竞价 156」完全吻合** —— 数据源与接口均无误，差异只在账号被服务端识别的通道
 - 已排除：凭据错误（登录成功、Token 有效）、版本差异、设备差异、参数组合（`Type` 0–7、`PidType` 0–5）、请求方法（GET/POST）、`DeviceToken`/`ClientID` 补参、**User-Agent**（App 6.4/6.3 安卓 OkHttp、5.23 iOS Alamofire、旧 Dalvik 四者结果一致）。附带发现：换成**浏览器 UA** 时连社区账号也返回 0 行 —— UA 是服务端的一道独立判断，但与账号差异无关

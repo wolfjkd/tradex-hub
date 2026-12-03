@@ -28,8 +28,14 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     ("涨停与情绪", "涨停池/打板情绪/涨停揭秘", [
         "get_limit_up_down", "get_limit_up_board", "get_board_sentiment", "get_limit_up_insight",
     ]),
-    ("KPL 开盘啦", "涨停复盘/市场情绪/精选板块/竞价委买额（免鉴权直连）", [
+    ("KPL 开盘啦", "涨停复盘/市场情绪/精选板块/竞价委买额/市场情绪页三面板（免鉴权直连）", [
         "get_kpl_limit_up", "get_kpl_sentiment", "get_kpl_boards", "get_kpl_bidding",
+        "get_kpl_market_capacity",   # 市场量能（实际量能 + 预测量能 + 分时预测）
+        "get_kpl_market_breadth",    # 涨跌统计（11 档分布 + 实际涨跌停）
+        "get_kpl_limit_up_perf",     # 涨停表现（涨停板/封板率/天梯/破板率/昨日表现）
+        "get_kpl_sentiment_history",  # 综合强度/涨停家数/连板高度历史
+        "get_kpl_break_rate_history",  # 破板率历史序列
+        "get_kpl_money_effect",      # 赚钱效应（成功率/盈利率）
     ]),
     ("短线读数（复盘主力）", "情绪四项/每日读数/周期/梯队/题材/首板/成交额榜等", [
         "get_shortline_emotion", "get_shortline_daily", "get_shortline_cycle",

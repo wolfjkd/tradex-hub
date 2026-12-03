@@ -263,6 +263,16 @@ _SOURCE_TABLE: tuple[tuple[str, str, object, int, bool], ...] = (
     ("kpl_sentiment", "kpl", kpl.fetch_kpl_sentiment, 1, True),
     ("kpl_boards", "kpl", kpl.fetch_kpl_boards, 1, True),
     ("kpl_bidding", "kpl", kpl.fetch_kpl_bidding, 1, True),
+# ── 2026-12-03 新增：开盘啦「市场情绪」页三面板 + 相邻情绪序列 ──
+# 对应 App 截图的 市场量能 / 涨跌统计 / 涨停表现 三个面板，逐字段与面板对齐
+# （量能 10455.71亿 / 涨跌统计 78·19·40·552·3435·158·1130·148·15·1·0 /
+#   涨停表现 75·85、封板率 85%·75%、破板率 14.77%）。免鉴权直连，独占源。
+    ("kpl_market_capacity", "kpl", kpl.fetch_kpl_market_capacity, 1, True),
+    ("kpl_market_breadth", "kpl", kpl.fetch_kpl_market_breadth, 1, True),
+    ("kpl_limit_up_perf", "kpl", kpl.fetch_kpl_limit_up_perf, 1, True),
+    ("kpl_sentiment_history", "kpl", kpl.fetch_kpl_sentiment_history, 1, True),
+    ("kpl_break_rate_history", "kpl", kpl.fetch_kpl_break_rate_history, 1, True),
+    ("kpl_money_effect", "kpl", kpl.fetch_kpl_money_effect, 1, True),
 # ════════════════════════════════════════════════════════════════════
 # SP-2026-09-23-001 数据源大扩充：一次性注册全部新类型 + 备源
 # 设计原则：

@@ -443,3 +443,200 @@ class TestKplNetworkSmoke:
         assert not df.empty, "竞价榜返回空：检查 KPL_TOKEN 是否过期（过期同样静默空）"
         assert "bid_buy_amount" in df.columns
         assert df["code"].notna().all()
+
+
+# ============================================================
+# 市场情绪页面板（2026-12-03）：纯函数口径 + fetcher 结构（mock 隔离网络）
+# ============================================================
+
+
+class TestMoodUnitConversions:
+    """单位与口径纯函数——贴错一个数量级就是一整块面板失真，必须逐值钉死。"""
+
+    def test_wan_to_yi_matches_app_panel(self):
+        """实测锚点：last=104557071（万元）→ App 面板 10455.71 亿。"""
+        from tradex.data_sources.kpl_fetchers import wan_to_yi
+
+        assert wan_to_yi(104557071) == 10455.71
+        assert wan_to_yi("183501093") == 18350.11
+        assert wan_to_yi(None) is None
+        assert wan_to_yi("abc") is None
+
+    def test_parse_yi_str(self):
+        from tradex.data_sources.kpl_fetchers import parse_yi_str
+
+        assert parse_yi_str("16575亿(-9.67%,缩量1774亿)") == 16575.0
+        assert parse_yi_str("18350亿(-4.31%,缩量826亿)") == 18350.0
+        assert parse_yi_str("") is None
+        assert parse_yi_str(None) is None
+
+    def test_seal_rate_is_complement_of_break_rate(self):
+        """封板率 = 100 − 破板率；与 App 面板 74.56% / 63.11% 交叉验证。"""
+        from tradex.data_sources.kpl_fetchers import seal_rate
+
+        assert seal_rate(25.4386) == 74.56
+        assert seal_rate("36.8932") == 63.11
+        assert seal_rate(None) is None
+
+    def test_breadth_buckets_matches_app(self):
+        """实测锚点：2026-12-03 盘中 78/19/40/552/3435/158/1130/148/15/1/0。"""
+        from tradex.data_sources.kpl_fetchers import breadth_buckets
+
+        info = {
+            "ZT": "78", "DT": "0",
+            "11": "19", "10": "6", "9": "15", "8": "19",
+            "7": "41", "6": "61", "5": "121", "4": "329",
+            "3": "683", "2": "1299", "1": "1453",
+            "0": "158",
+            "-1": "671", "-2": "332", "-3": "127",
+            "-4": "74", "-5": "37", "-6": "23", "-7": "14",
+            "-8": "8", "-9": "2", "-10": "5", "-11": "1",
+        }
+        b = breadth_buckets(info)
+        assert list(b.values()) == [78, 19, 40, 552, 3435, 158, 1130, 148, 15, 1, 0]
+
+    def test_breadth_buckets_missing_keys_are_zero(self):
+        """上游缺键（无 <-11% 个股时无 -11）不得 KeyError。"""
+        from tradex.data_sources.kpl_fetchers import breadth_buckets
+
+        b = breadth_buckets({"ZT": "3", "DT": "1", "0": "10"})
+        assert b["涨停"] == 3 and b["跌停"] == 1 and b["平"] == 10
+        assert b["10%<"] == 0 and b[">10%"] == 0
+
+
+class TestMoodGuards:
+    def test_anti_bot_placeholder_detected(self):
+        """盘中打 today 域的情绪面板会回 list 全 longhuvip.com 的占位串。"""
+        from tradex.data_sources.kpl_fetchers import _is_anti_bot_placeholder
+
+        assert _is_anti_bot_placeholder({"list": [["longhuvip.com"] * 14]}) is True
+        assert _is_anti_bot_placeholder({"info": {"ZT": "78"}}) is False
+        assert _is_anti_bot_placeholder({"list": []}) is False
+        assert _is_anti_bot_placeholder({}) is False
+
+    def test_invalid_index_type_raises(self):
+        from tradex.data_sources.kpl_fetchers import fetch_kpl_market_capacity
+
+        with pytest.raises(ValueError, match="index_type"):
+            fetch_kpl_market_capacity(index_type=9)
+
+    def test_norm_day_str(self):
+        from tradex.data_sources.kpl_fetchers import _norm_day_str
+
+        assert _norm_day_str("20261202") == "2026-12-02"
+        assert _norm_day_str("2026-12-02") == "2026-12-02"
+        assert _norm_day_str(None) == ""
+
+
+class TestMoodFetchersStructure:
+    """结构契约：字段名与层级是下游消费事实，用录制应答锁死。"""
+
+    def _cap_payload(self):
+        return {"info": {
+            "last": "104557071", "s_zrcs": "110982465", "s_zrtj": "183501093",
+            "s3_zrtj": "203334125", "yclnstr": "16575亿(-9.67%,缩量1774亿)",
+            "ycln": "16575亿", "csbl": "-9.67", "color": 2, "date": "2026-12-03",
+            "trends": [["09:30", "1707078", "1624010", "2253954", "-16.08",
+                        "15399亿(-16.08%,缩量2950亿)", "2", "1", "-0.27"]],
+        }}
+
+    def test_market_capacity_shape(self, monkeypatch):
+        from tradex.data_sources import kpl_fetchers as k
+
+        monkeypatch.setattr(k, "_kpl_get", lambda *a, **kw: self._cap_payload())
+        out = k.fetch_kpl_market_capacity()
+        assert out["turnover_yi"] == 10455.71
+        assert out["predict_yi"] == 16575.0
+        assert out["yest_total_yi"] == 18350.11
+        assert out["index_name"] == "沪深京"
+        assert out["trends"][0]["predict_yi"] == 15399.0
+        assert out["trends"][0]["today_yi"] == 170.71
+
+    def test_market_breadth_shape(self, monkeypatch):
+        from tradex.data_sources import kpl_fetchers as k
+
+        monkeypatch.setattr(k, "_kpl_get", lambda *a, **kw: {"info": {
+            "ZT": "78", "DT": "0", "SJZT": "75", "SJDT": "0",
+            "STZT": "3", "STDT": "0", "SZJS": "4124", "XDJS": "1294",
+            "0": "158", "sign": "市场人气高涨",
+        }, "date": "2026-12-03"})
+        out = k.fetch_kpl_market_breadth()
+        assert out["limit_up"] == 78
+        assert out["actual_limit_up"] == 75
+        assert out["st_limit_up"] == 3
+        assert out["up"] == 4124 and out["down"] == 1294
+        assert out["buckets"]["平"] == 158
+
+    def test_limit_up_perf_history_fills_ladder(self, monkeypatch):
+        """历史模式：天梯 14 位数组 → 结构化字段（12-02 实值）。"""
+        from tradex.data_sources import kpl_fetchers as k
+
+        def fake_get(base, params):
+            a = params.get("a")
+            if a == "ChangeStatistics":
+                return {"info": [{"Day": "2026-12-01"}]}
+            if a == "HisZhangFuDetail":
+                return {"info": {"SJZT": "85", "SJDT": "0"}, "date": "2026-12-02"}
+            if a == "ZhangTingExpression":
+                return {"info": [73, 6, 1, 2, 3, 13.6364, 14.2857, 18.1818, 75,
+                                 25.4386, 2.72, 4.975, 2.517, "题材存在炒作机会"]}
+            if a == "ZhangTingPoBan":
+                return {"info": [{"Day": "2026-12-02", "PBS": "29", "TZB": "25.4386"},
+                                 {"Day": "2026-12-01", "PBS": "38", "TZB": "36.8932"}]}
+            return {}
+
+        monkeypatch.setattr(k, "_kpl_get", fake_get)
+        out = k.fetch_kpl_limit_up_perf(date="2026-12-02")
+        assert out["limit_up_today"] == 85
+        assert out["seal_rate_today"] == 74.56
+        assert out["ladder"] == {"first": 73, "second": 6, "third": 1,
+                                 "fourth": 2, "high": 3}
+        assert out["ladder_rates"]["high"] == 75.0
+        assert out["yest_limit_up_perf"] == 2.72
+        assert out["break_rate_today"] == 25.4386
+        assert out["seal_rate_prev"] == 63.11
+        assert out["prev_day"] == "2026-12-01"
+
+    def test_limit_up_perf_realtime_marks_intraday_gap(self, monkeypatch):
+        """盘中天梯缺失必须显式标注，不能静默 null。"""
+        from tradex.data_sources import kpl_fetchers as k
+
+        def fake_get(base, params):
+            a = params.get("a")
+            if a == "ChangeStatistics":
+                return {"info": [{"Day": "2026-12-02"}]}
+            if a == "MarketStockZDNum":
+                return {"info": {"SJZT": "75", "SJDT": "0"}}
+            if a == "ZhangTingPoBan":
+                return {"info": {"Day": "2026-12-03", "PBS": "13", "TZB": "14.7727"}}
+            if a == "HisZhangFuDetail":
+                return {"info": {"SJZT": "85", "SJDT": "0"}, "date": "2026-12-02"}
+            return {}
+
+        monkeypatch.setattr(k, "_kpl_get", fake_get)
+        out = k.fetch_kpl_limit_up_perf()
+        assert out["limit_up_today"] == 75
+        assert out["seal_rate_today"] == 85.23
+        assert out["ladder"] is None
+        assert out["intraday_missing"]
+
+
+class TestMoodToolsRegistered:
+    def test_tools_visible_in_catalog(self):
+        from tradex.tools.visibility_catalog import GROUPS
+
+        names = {n for _g, _d, items in GROUPS for n in items}
+        for t in ("get_kpl_market_capacity", "get_kpl_market_breadth",
+                  "get_kpl_limit_up_perf", "get_kpl_sentiment_history",
+                  "get_kpl_break_rate_history", "get_kpl_money_effect"):
+            assert t in names, f"{t} 未归入 visibility_catalog"
+
+    def test_router_has_new_types(self):
+        # 根 tests/ 树不触发 conftest 的自动注册（守卫见 conftest.py），须显式注册
+        from tradex.data_sources import get_router, register_all_sources
+
+        register_all_sources()
+        r = get_router()
+        for t in ("kpl_market_capacity", "kpl_market_breadth", "kpl_limit_up_perf",
+                  "kpl_sentiment_history", "kpl_break_rate_history", "kpl_money_effect"):
+            assert t in r._sources, f"{t} 未注册进 SmartRouter"

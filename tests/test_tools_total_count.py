@@ -78,7 +78,7 @@ class TestTotalToolCount:
     def test_total_tool_count_is_195(self):
         """全量工具数 = 195（注册过程衍生；2026-11-27 OFFSRC-00 P01 +2 后基线，2026-11-30 FUTB-01 +1）。"""
         tools = _registered_tools()
-        assert len(tools) == 195, f"期望工具总数 195，实得 {len(tools)}"
+        assert len(tools) == 201, f"期望工具总数 201，实得 {len(tools)}"
 
     def test_event_driven_six_tools_registered(self):
         """A② 试点背书：上提 6 工具经 register 引用注册真实在册。"""

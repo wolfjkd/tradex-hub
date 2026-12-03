@@ -249,7 +249,9 @@ class TestBackupSourceRegistration:
         #   → 109（2026-11-06 shortline 批次新增 bigcaps + tdx_daily_package）
         #   → 113（2026-11-07 KPL 批次新增 kpl_limit_up/kpl_sentiment/kpl_boards/kpl_bidding）
         #   → 118（2026-11-30 月度金融日历批次：+restricted_release_summary/detail）
-        assert len(router._sources) == 118  # 2026-11-30 +restricted_release_summary/detail
+        #   → 124（2026-12-03 KPL 市场情绪页批次：+kpl_market_capacity/market_breadth/
+        #          limit_up_perf/sentiment_history/break_rate_history/money_effect）
+        assert len(router._sources) == 124  # 2026-12-03 +KPL 市场情绪页 6 类型
 
     def test_total_registrations(self, router):
         # 总注册数演进：90 → 94（v3.3.14）→ 101（v3.3.15）→ 102 → 107
@@ -264,7 +266,8 @@ class TestBackupSourceRegistration:
         #   → 159（2026-11-08 接手清偿：+index_valuation 类型 +em_bond_backup 备源）
         #   → 160（2026-11-11 批次B②：+index_constituents csindex_official 主源）
         #   → 163（2026-11-30 月度金融日历批次：+restricted_release_summary/detail 各 1）
-        assert sum(len(v) for v in router._sources.values()) == 163  # 2026-11-30 +restricted_release_summary/detail
+        #   → 169（2026-12-03 KPL 市场情绪页批次：6 类型各 1 独占注册）
+        assert sum(len(v) for v in router._sources.values()) == 169  # 2026-12-03 +KPL 情绪页 6 类型
 
     def test_new_sources_registered_with_priority(self, router):
         for data_type, name, prio in NEW_SOURCES:
