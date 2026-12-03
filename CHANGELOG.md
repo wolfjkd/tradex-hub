@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - **`UserID` 与 `Token` 必须配对**：交叉实验四格（借来ID+借来Token=60行/`status=1`；借来ID+自有Token=0行/`status=0`；自有ID+借来Token=0行/`status=0`；自有ID+自有Token=0行/`status=0`）证明服务端做会话配对校验，**权限位挂在账号记录上，不在 Token 上**
 - 同日排除的四条假设：①登录响应藏设备令牌 —— `LoginDo` 全 45 字段已打印，无 `DeviceToken`/`Sign`/`Secret`，14 个非空字段逐个追加到请求均无变化；②请求头鉴权走另一套判定 —— `Token`/`UserID`、小写、`X-` 前缀、`Authorization: Bearer`、query+头双份五种形态全部 `status=0`；③`DeviceID` 绑定 —— 不带/带登录时值/带随机值三种均 0 行（两个账号同结论）；④付费权益可对比 —— `GetUserInfo` 只回 `Name`/`Phone`/`IconUrl` 等基础字段，不含权益位，无从对照
 - 因此当前判断：**自有账号在 `MorningBiddingList` 这个 HTTP 接口上没有权限位**，App 内可见说明 App 走的是另一条通道（同机抓包只见一条到 `getsockip.longhuvip.com:443` 的 CONNECT 隧道，且状态 `Aborted`、证书为真实 DigiCert 证书 —— 即 TLS 未被解密，未能取得明文请求）。定位该通道需先解决证书校验
-- 过渡方案：新增 `KPL_BIDDING_TOKEN`/`KPL_BIDDING_USER_ID` 覆盖项，**仅竞价榜**走这对凭据，其余 KPL 接口走主账号（自有账号 `241029`）。`.env` 已按此分流，看板实时 60 行、情绪读数正常。抓包定位后删除这两项即可回到单账号。⚠️ 覆盖项一旦失效，竞价榜会立刻回到"静默空表"，故自检脚本改为同时输出 `status` 以便区分"无权限"与"无数据"
+- **方案定型（2026-12-03 老板决定：不再为打通自有账号通道投入）**：竞价榜**长期沿用社区账号凭据**（`KPL_BIDDING_TOKEN`/`KPL_BIDDING_USER_ID`），其余 KPL 接口继续走主账号 `241029`。`.env` 已按此分流，看板实时 60 行、情绪读数正常
+- 该凭据**没有密码，无法自动续期**，是这条方案的唯一长期风险：失效后竞价榜回到静默空表（与"当天无数据"同形）。缓解手段为 `scripts/check_kpl_credential.py`——它打印 `status`，可区分「无权限位」与「有权限但无数据」；前端卡片空态文案同步补上"数据源凭据已失效"这一可能，不再单方面归因为"非交易日"
 
 ### Added（KPL 自有账号登录，2026-12-03）
 - **`data_sources/kpl_auth.py`**：账号密码登录换取 `UserID`/`Token`（`applhb.longhuvip.com` + `c=Login2 a=LoginDo`，`Phone`/`Password` RSA 密文，`EncryptType=RSA`）。RSA 为 PKCS#1 v1.5 + 76 字符折行 Base64（与 App 报文一致），纯 Python modexp 实现，不引入 `cryptography`
