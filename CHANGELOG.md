@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+---
+
+## [3.12.0] - 2026-12-31（KPL 市场情绪三面板 + 竞价榜鉴权与权限位诊断 + eltdx 3.4.3 升级）
+
+### Changed（DEP-ELTDX-343 eltdx 升级，2026-12-31）
+- **eltdx 3.3.7→3.4.3**（依赖下界提升，对外部用户属破坏性变更 → MINOR 3.12.0，老板 2026-12-31 拍板）：`tradex/pyproject.toml` / `tradex/requirements.txt` / `tradex/uv.lock` 声明与锁定同步（commit `88fa6a7`，锁文件仅 eltdx 变化）；双环境精确安装 `eltdx==3.4.3`（dev `tradex/.venv` + WorkBuddy 网关 venv），akshare 保持 1.20.21 未被连带升级；33 调用路径签名与 3.3.7 逐字一致（无业务代码适配），真实调用结构仅新增 `QuoteSnapshot.quote_time` 与分时点 `volume_raw` 两字段；双版本取值对照 49 项全部 PASS（同交易日竞价 162 点 / 分时 240 点 / 逐笔前 5 笔逐值一致）；三链路真实回归通过（郑州节点 `182.118.8.4:7709` / 逐笔 `trades.today`+`trades.history` / 集合竞价 `auctions.series`+`helpers.auction_data` / `quotes.refresh` 常驻流 / hub `fetch_historical_kline` 指数与个股口径）；3.4.x 命中修复点复验通过（3.3.8 / 3.4.0 短线统计重复行去重与冲突隔离、3.4.3 多页 K 线断线换源重拉）；全量门零漂移（升级前基线 1973 passed / 8 skipped / 43 deselected → 升级后逐项一致、0 failed）；确定性检查 `check_dep_sync.py` / `check_undeclared_imports.py` / `check_pyflakes.py` 全绿；网关重启加载 3.4.3（`/health` tools=127 与基线一致，REST `quote` / `kline` 探针 `code=0` `source=eltdx`，`check_mcp_venv.py --probe-http` PASS）。tag / Release 未执行，待老板授权
+- **行为变化（指数 K 线成交量 ×100）**：指数代码（`sh000001` / `sh000300` / `sz399001` / `sh000016` 等）K 线「成交量」列为**旧值 ×100**——上游 3.4.2 修正单位，旧值偏小 100 倍（如 `sh000001` 2026-12-31 日线 4,492,024.96 → 449,202,496）；开高低收与成交额不变；**个股 / ETF 全字段不变**。全仓无「指数成交量 ×100」手动补偿代码
+
 ### Added（KPL 市场情绪页三面板 + 情绪序列，2026-12-03）
 - **7 个新数据源类型 + 7 个新 MCP 工具**（工具数 **195→202**，类型 118→125，注册 163→170），对应开盘啦 App「市场情绪」页老板截图的三块面板：
   - `kpl_market_capacity` / `get_kpl_market_capacity` — **市场量能**：实际量能（万元→亿）、**预测量能**（`ycln`/`yclnstr`，服务端直出，非客户端算）、昨同刻/昨全天/前日全天、分时 `trends` 每点带当刻预测。`Type` 支持沪深/上证/创业板/北证/沪深京/科创板六档
