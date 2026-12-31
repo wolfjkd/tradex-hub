@@ -71,6 +71,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 - 本地：`pytest tests/test_kpl_fetchers.py tests/test_kpl_tools.py -m "not network"` 34 passed；`-m network -k "bidding or sentiment"` 2 passed
 - 文档口径同步改正：`tools/kpl.py`（MCP 工具描述）、`api/routes/kpl.py`、`service/kpl_service.py`、`README.md` 四处"保留期极短/次日查不到"改为鉴权说明
 
+### Fixed（期指数据，2026-12-06，qc-20261205）
+- **期指交割日遇休市日顺延**（`f56a56f`）：`next_delivery_date` 经 `_CN_MARKET_HOLIDAYS + _roll_to_trading_day` 顺延到下一交易日，修正 2024/2026 三处把休市日当交割日导致剩余天数 / 年化偏小；新增 `fut_minute_points` / `idx_minute_points` 公开门面（看板 shim 不再越过接口直达私有名）
+- **价差腿级原料不落未定稿当日**（`6de5624`）：`append_leg_bars` 先过 `_drop_unsettled_today`（与价差 bar 同一道闸门），盘中不落当日腿、16:00 定稿后照常落库——修盘中打开期指页触发同步把半程 OHLC 永久钉死在 append-only `spread_leg_daily`（`INSERT OR IGNORE` 无法覆盖）的问题
+
 
 ---
 
