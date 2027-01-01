@@ -99,7 +99,7 @@ def _trade_dates_recent() -> list[str]:
 
     def _fetch() -> list[str]:
         ak = _ak()
-        df = ak.tool_trade_date_hist_sina()
+        df = ak.calendar_trade_date_hist_sina()
         if df is None or df.empty or "trade_date" not in df.columns:
             raise RuntimeError("sina 交易日清单返回空或结构变化")
         days = pd.to_datetime(df["trade_date"], errors="coerce").dropna()

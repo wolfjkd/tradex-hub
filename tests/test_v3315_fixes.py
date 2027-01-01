@@ -135,13 +135,13 @@ class TestExceptionPropagation:
     """8 个 fetcher 原吞异常（return pd.DataFrame()），现必须向上抛出。"""
 
     def test_baidu_economic_calendar_raises(self, monkeypatch):
-        _patch_ak_raising(monkeypatch, "news_economic_baidu")
+        _patch_ak_raising(monkeypatch, "macro_calendar_baidu")
         with pytest.raises(RuntimeError):
             fetch_baidu_economic_calendar()
 
     def test_baidu_trade_notify_raises(self, monkeypatch):
-        # 默认 endpoint=suspend → ak.news_trade_notify_suspend_baidu（会走网络的分支）
-        _patch_ak_raising(monkeypatch, "news_trade_notify_suspend_baidu")
+        # 默认 endpoint=suspend → ak.stock_calendar_suspend_baidu（会走网络的分支）
+        _patch_ak_raising(monkeypatch, "stock_calendar_suspend_baidu")
         with pytest.raises(RuntimeError):
             fetch_baidu_trade_notify(endpoint="suspend")
 
@@ -390,7 +390,7 @@ class TestBackupAdapterContracts:
             "领涨股": ["工商银行", "中芯国际"],
         })
         fake_ak = MagicMock()
-        fake_ak.stock_fund_flow_industry.return_value = df
+        fake_ak.stock_fund_flow_industry_ths.return_value = df
         monkeypatch.setattr(akshare_backup, "_ak", lambda: fake_ak)  # 真身随 A⑨ 迁 backup
 
         result = fetch_industry_comparison_ths()
@@ -404,7 +404,7 @@ class TestBackupAdapterContracts:
 
     def test_industry_comparison_ths_empty_raises(self, monkeypatch):
         fake_ak = MagicMock()
-        fake_ak.stock_fund_flow_industry.return_value = pd.DataFrame()
+        fake_ak.stock_fund_flow_industry_ths.return_value = pd.DataFrame()
         monkeypatch.setattr(akshare_backup, "_ak", lambda: fake_ak)  # 真身随 A⑨ 迁 backup
         with pytest.raises(RuntimeError):
             fetch_industry_comparison_ths()

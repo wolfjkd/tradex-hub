@@ -75,7 +75,7 @@ class TestStockNewsEmArrowInvalidFallback:
         from tradex.data_sources import akshare_fetchers as akf
 
         fake_ak = MagicMock()
-        fake_ak.news_cctv = _boom_arrow_invalid
+        fake_ak.alternative_news_cctv = _boom_arrow_invalid
         with patch.object(akf, "_ak", return_value=fake_ak):
             with pytest.raises(_FakeArrowInvalid):
                 akf.fetch_news_data(endpoint="news_cctv", date="2026-11-10")

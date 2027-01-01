@@ -178,7 +178,7 @@ async def get_industry_comparison_signal(
     获取行业横向对比排名（全行业涨跌幅/上涨下跌家数/领涨股）。
 
     数据源：东财 push2 行业板块排名（主源，直连）。
-    备用源：AKShare stock_sector_fund_flow_rank。
+    备用源：AKShare stock_fund_flow_sector_rank_em。
 
     Args:
         symbol: 6位股票代码（可选，用于定位所属行业）。

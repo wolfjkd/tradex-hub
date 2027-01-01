@@ -34,7 +34,7 @@ class TestIndustryComparisonColumnDrift:
             "今日主力净流入最大股": "长江电力",
         }])
         with patch.object(akf, "_ak") as mock_ak:
-            mock_ak.return_value.stock_sector_fund_flow_rank.return_value = df
+            mock_ak.return_value.stock_fund_flow_sector_rank_em.return_value = df
             out = akf.fetch_industry_comparison(top_n=1)
         item = out["industries"][0]
         assert item["name"] == "公用事业"
@@ -46,7 +46,7 @@ class TestIndustryComparisonColumnDrift:
 
         df = pd.DataFrame([{"序号": 1, "板块": "银行", "涨跌幅": 1.2, "领涨股票": "招商银行"}])
         with patch.object(akf, "_ak") as mock_ak:
-            mock_ak.return_value.stock_sector_fund_flow_rank.return_value = df
+            mock_ak.return_value.stock_fund_flow_sector_rank_em.return_value = df
             out = akf.fetch_industry_comparison(top_n=1)
         assert out["industries"][0]["name"] == "银行"
 
@@ -56,7 +56,7 @@ class TestIndustryComparisonColumnDrift:
 
         df = pd.DataFrame([{"foo": "bar", "baz": 0}])
         with patch.object(akf, "_ak") as mock_ak:
-            mock_ak.return_value.stock_sector_fund_flow_rank.return_value = df
+            mock_ak.return_value.stock_fund_flow_sector_rank_em.return_value = df
             with pytest.raises(RuntimeError, match="列名漂移"):
                 akf.fetch_industry_comparison(top_n=1)
 

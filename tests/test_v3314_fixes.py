@@ -67,11 +67,11 @@ class TestAksharePeriodNormalization:
             captured.update(kwargs)
             return MagicMock()
 
-        with patch("akshare.stock_zh_a_hist", side_effect=fake_hist):
+        with patch("akshare.stock_zh_a_hist_em", side_effect=fake_hist):
             fetch_historical_kline(code="600000", period="day")
         assert captured["period"] == "daily"
 
-        with patch("akshare.stock_zh_a_hist", side_effect=fake_hist):
+        with patch("akshare.stock_zh_a_hist_em", side_effect=fake_hist):
             fetch_historical_kline(code="600000", period="weekly")
         assert captured["period"] == "weekly"
 

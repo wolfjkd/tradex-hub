@@ -10,8 +10,8 @@ v3.1.0 起：所有数据获取通过 SmartRouter.route() 路由，
 不再直接 import astock_signals 数据源函数。
 
 Tools (共 2 个):
-  get_cb_realtime_data        - 可转债实时行情（AKShare bond_zh_cov）
-  get_cb_value_analysis_data  - 可转债价值分析/转股溢价率（AKShare bond_zh_cov_value_analysis）
+  get_cb_realtime_data        - 可转债实时行情（AKShare bond_cb_list_em）
+  get_cb_value_analysis_data  - 可转债价值分析/转股溢价率（AKShare bond_cb_value_analysis_em）
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ async def get_cb_realtime_data(
     """
     获取可转债实时行情（全部可转债含转股溢价率）。
 
-    数据源：AKShare bond_zh_cov（东方财富）。
+    数据源：AKShare bond_cb_list_em（东方财富）。
     提供正股价/转股价/转股价值/转股溢价率/信用评级等可转债特有字段。
 
     Args:
@@ -74,7 +74,7 @@ async def get_cb_value_analysis_data(
     """
     获取可转债价值分析（历史转股溢价率/纯债价值/纯债溢价率曲线）。
 
-    数据源：AKShare bond_zh_cov_value_analysis（东方财富）。
+    数据源：AKShare bond_cb_value_analysis_em（东方财富）。
     用于分析可转债估值区间、溢价率趋势。
 
     Args:

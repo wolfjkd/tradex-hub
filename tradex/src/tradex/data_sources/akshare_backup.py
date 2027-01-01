@@ -170,7 +170,7 @@ def fetch_industry_comparison_ths(
     """行业横向对比备源（同花顺行业资金流，非东财）。
 
     v3.3.15 新增：industry_comparison 原先主备两源（em_push2 / akshare
-    stock_sector_fund_flow_rank）**都打东财 push2 族**，主源被限流时备源一同失败，
+    stock_fund_flow_sector_rank_em）**都打东财 push2 族**，主源被限流时备源一同失败，
     整类型失效。本源改走同花顺 10jqka，与主源完全解耦。
 
     返回与 em_push2 / akshare 源完全相同的 dict 结构，工具层无需改动。
@@ -184,7 +184,7 @@ def fetch_industry_comparison_ths(
         "即时", "3日排行", "5日排行", "10日排行", "20日排行"
     ) else "即时"
 
-    df = ak.stock_fund_flow_industry(symbol=indicator)
+    df = ak.stock_fund_flow_industry_ths(symbol=indicator)
     if df is None or df.empty:
         raise RuntimeError("同花顺行业资金流数据为空")
 
@@ -193,7 +193,7 @@ def fetch_industry_comparison_ths(
     )
 
     result: dict = {
-        "source": f"THS stock_fund_flow_industry({indicator})",
+        "source": f"THS stock_fund_flow_industry_ths({indicator})",
         "date": trade_date,
         "code": code or symbol or None,
         "industries": [],
@@ -253,10 +253,10 @@ def fetch_baidu_economic_calendar_bak(date: str = "", **kwargs) -> pd.DataFrame:
     语义偏"财报日历"一侧，属**降级备源**（字段不同，工具层泛化输出）。
     """
     ak = _ak()
-    # 注意：ak.news_report_time_baidu 的 date 默认值是**写死的过期日期**，
+    # 注意：ak.stock_calendar_report_baidu 的 date 默认值是**写死的过期日期**，
     # 不传就用 2025 年的旧值。这里显式补当天，避免备源返回陈旧数据。
     d = date or datetime.now().strftime("%Y%m%d")
-    df = ak.news_report_time_baidu(date=d)
+    df = ak.stock_calendar_report_baidu(date=d)
     if df is None or df.empty:
         raise RuntimeError(f"百度财报披露时间表返回空（date={d}）")
     return df
@@ -267,7 +267,7 @@ def fetch_market_sentiment_legu(**kwargs) -> pd.DataFrame:
 
     v3.3.15 新增，服务 index_news_sentiment 的兜底。
 
-    背景（实测结论）：主源 akshare index_news_sentiment_scope 的上游
+    背景（实测结论）：主源 akshare index_news_sentiment_scope（1.20.54 已移除）的上游
     www.chinascope.com 已**不再提供 JSON 接口**，现在返回 HTML 页面
     （content-type: text/html，正文是 <!DOCTYPE html>），任何客户端都拿不到数据 ——
     属上游永久失效，非本机网络/证书问题。
@@ -311,9 +311,9 @@ def fetch_bond_yield_cn_backup(curve: str = "国债", **kwargs) -> pd.DataFrame:
     # akshare<1.20.4 不再炸源），不再裸 import 绕过防御。
     ak = _ak()
 
-    df = ak.bond_zh_us_rate()
+    df = ak.bond_zh_us_yield_em()
     if df is None or df.empty:
-        raise ValueError("bond_zh_us_rate 返回空")
+        raise ValueError("bond_zh_us_yield_em 返回空")
     terms = [
         ("中国国债收益率2年", "2年"),
         ("中国国债收益率5年", "5年"),
@@ -323,7 +323,7 @@ def fetch_bond_yield_cn_backup(curve: str = "国债", **kwargs) -> pd.DataFrame:
     cols_present = [c for c, _ in terms if c in df.columns]
     valid = df.dropna(how="all", subset=cols_present)
     if valid.empty:
-        raise ValueError("bond_zh_us_rate 全列 NaN（疑似上游改版）")
+        raise ValueError("bond_zh_us_yield_em 全列 NaN（疑似上游改版）")
     latest = valid.iloc[-1]  # 最新有值行；行内个别期限 NaN 则该期限不进结果
     rows = [
         {"期限": label, "收益率(%)": float(latest[col])}
@@ -331,5 +331,5 @@ def fetch_bond_yield_cn_backup(curve: str = "国债", **kwargs) -> pd.DataFrame:
         if col in df.columns and pd.notna(latest[col])
     ]
     if not rows:
-        raise ValueError("bond_zh_us_rate 最新行无有效收益率")
+        raise ValueError("bond_zh_us_yield_em 最新行无有效收益率")
     return pd.DataFrame(rows)

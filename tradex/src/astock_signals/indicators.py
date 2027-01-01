@@ -174,7 +174,7 @@ def _load_ohlcv_akshare(code: str, curr_date: str) -> pd.DataFrame:
     end_date = datetime.strptime(curr_date, "%Y-%m-%d").strftime("%Y%m%d")
 
     sources = [
-        ("东方财富", ak.stock_zh_a_hist, {
+        ("东方财富", ak.stock_zh_a_hist_em, {
             "symbol": code,
             "period": "daily",
             "start_date": start_date,

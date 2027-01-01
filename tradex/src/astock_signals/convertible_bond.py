@@ -2,7 +2,7 @@
 可转债数据模块 — 基于 AKShare 现成接口。
 
 提供可转债实时行情、基本信息、转股溢价率、到期收益率、价值分析等能力。
-一主一备：AKShare(东财 bond_zh_cov)为主力源，bond_cb_jsl(集思录)为备用源。
+一主一备：AKShare(东财 bond_cb_list_em)为主力源，bond_cb_jsl(集思录)为备用源。
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 def get_cb_realtime(top_n: int = 50, sort_by: str = "成交额") -> list[dict]:
-    """获取所有可转债实时行情（东财 bond_zh_cov）。
+    """获取所有可转债实时行情（东财 bond_cb_list_em）。
 
     Args:
         top_n: 返回前 N 只可转债
@@ -33,7 +33,7 @@ def get_cb_realtime(top_n: int = 50, sort_by: str = "成交额") -> list[dict]:
         conversion_value/conversion_premium/credit_rating 等
     """
     try:
-        df = ak.bond_zh_cov()
+        df = ak.bond_cb_list_em()
         if df is None or df.empty:
             return []
 
@@ -88,7 +88,7 @@ def get_cb_realtime(top_n: int = 50, sort_by: str = "成交额") -> list[dict]:
 def get_cb_realtime_json(top_n: int = 50, sort_by: str = "成交额") -> dict:
     """获取可转债实时行情，返回结构化 dict。"""
     return {
-        "source": "AKShare (东财 bond_zh_cov)",
+        "source": "AKShare (东财 bond_cb_list_em)",
         "data_type": "cb_realtime",
         "timestamp": datetime.now().isoformat(),
         "top_n": top_n,
@@ -112,7 +112,7 @@ def get_cb_value_analysis(symbol: str, days: int = 30) -> list[dict]:
         list of dicts with date/close/conversion_value/bond_premium/conversion_premium
     """
     try:
-        df = ak.bond_zh_cov_value_analysis(symbol=symbol)
+        df = ak.bond_cb_value_analysis_em(symbol=symbol)
         if df is None or df.empty:
             return []
 
@@ -163,7 +163,7 @@ def get_cb_value_analysis_json(symbol: str, days: int = 30) -> dict:
 # ---------------------------------------------------------------------------
 
 def get_cb_comparison(top_n: int = 50) -> list[dict]:
-    """获取可转债比价表（东财 bond_cov_comparison）。
+    """获取可转债比价表（东财 bond_cb_comparison_em）。
 
     Returns:
         list of dicts with bond_code/bond_name/bond_price/stock_code/
@@ -171,7 +171,7 @@ def get_cb_comparison(top_n: int = 50) -> list[dict]:
         bond_value 等
     """
     try:
-        df = ak.bond_cov_comparison()
+        df = ak.bond_cb_comparison_em()
         if df is None or df.empty:
             return []
 
@@ -214,7 +214,7 @@ def get_cb_comparison(top_n: int = 50) -> list[dict]:
 def get_cb_comparison_json(top_n: int = 50) -> dict:
     """获取可转债比价表，返回结构化 dict。"""
     return {
-        "source": "AKShare (东财 bond_cov_comparison)",
+        "source": "AKShare (东财 bond_cb_comparison_em)",
         "data_type": "cb_comparison",
         "timestamp": datetime.now().isoformat(),
         "top_n": top_n,
@@ -237,7 +237,7 @@ def get_cb_info(symbol: str, indicator: str = "基本信息") -> list[dict]:
         list of dicts
     """
     try:
-        df = ak.bond_zh_cov_info(symbol=symbol, indicator=indicator)
+        df = ak.bond_cb_info_em(symbol=symbol, indicator=indicator)
         if df is None or df.empty:
             return []
         records = df.to_dict("records")

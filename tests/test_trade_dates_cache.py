@@ -56,7 +56,7 @@ class TestTradeDatesCacheDailyRefresh:
         fake = MagicMock()
         with patch.object(akf, "_ak", return_value=fake):
             assert akf._trade_dates_recent() == ["20261105"]
-        fake.tool_trade_date_hist_sina.assert_not_called()
+        fake.calendar_trade_date_hist_sina.assert_not_called()
 
     def test_stale_stamp_refetches(self):
         """只有昨日键：换键重拉并写入今日键。"""
@@ -65,7 +65,7 @@ class TestTradeDatesCacheDailyRefresh:
 
         stale_key = _seed(1, ["20260101"])
         fake = MagicMock()
-        fake.tool_trade_date_hist_sina.return_value = _calendar([2026])
+        fake.calendar_trade_date_hist_sina.return_value = _calendar([2026])
         with patch.object(akf, "_ak", return_value=fake):
             result = akf._trade_dates_recent()
         assert result == ["20260601"]
@@ -80,7 +80,7 @@ class TestTradeDatesCacheDailyRefresh:
         today = akf.datetime.now()
         _seed(365, [f"{today.year - 1}0601"])
         fake = MagicMock()
-        fake.tool_trade_date_hist_sina.return_value = _calendar([today.year])
+        fake.calendar_trade_date_hist_sina.return_value = _calendar([today.year])
         with patch.object(akf, "_ak", return_value=fake):
             result = akf._trade_dates_recent()
         assert result == [f"{today.year}0601"]

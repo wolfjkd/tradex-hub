@@ -16,7 +16,7 @@ import pytest
 
 def _fake_ak():
     ak = MagicMock()
-    ak.tool_trade_date_hist_sina.return_value = pd.DataFrame(
+    ak.calendar_trade_date_hist_sina.return_value = pd.DataFrame(
         {"trade_date": pd.to_datetime(
             ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06",
              "2026-11-09", "2026-11-10", "2026-11-30", "2026-12-01"]
@@ -104,7 +104,7 @@ class TestLatestBoardDate:
             with patch.object(akf, "_ak", return_value=fake_ak):
                 date_str, _ = akf._latest_board_date_with_rows()
             # 缓存命中不拉日历表（_ak() 本身只是拿模块引用，不发请求）
-            fake_ak.tool_trade_date_hist_sina.assert_not_called()
+            fake_ak.calendar_trade_date_hist_sina.assert_not_called()
             assert date_str == "20261106"
         finally:
             _shared_cache.invalidate(key)

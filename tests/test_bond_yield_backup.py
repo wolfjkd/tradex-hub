@@ -4,7 +4,7 @@
 背景：中债 yield_main 接口改版（JSON → JS 填充页面），chinabond_official
 主源解析出全 NaN 空壳。修复两处：
   1. 主源纪律——空壳必须抛出走降级（假数据比 5xx 更糟）；
-  2. 备源兜底——em_bond_backup（akshare bond_zh_us_rate，东财 datacenter）。
+  2. 备源兜底——em_bond_backup（akshare bond_zh_us_yield_em，东财 datacenter）。
 """
 
 from unittest.mock import patch
@@ -166,7 +166,7 @@ class TestEmBondBackup:
         from tradex.data_sources.akshare_fetchers import fetch_bond_yield_cn_backup
 
         fake = pd.DataFrame({"日期": ["2026-11-06"], "中国国债收益率10年": [None]})
-        with patch("akshare.bond_zh_us_rate", return_value=fake):
+        with patch("akshare.bond_zh_us_yield_em", return_value=fake):
             with pytest.raises(ValueError, match="NaN|无有效"):
                 fetch_bond_yield_cn_backup()
 
@@ -182,7 +182,7 @@ class TestEmBondBackup:
                 "中国国债收益率30年": [None, 2.0275],
             }
         )
-        with patch("akshare.bond_zh_us_rate", return_value=fake):
+        with patch("akshare.bond_zh_us_yield_em", return_value=fake):
             df = fetch_bond_yield_cn_backup()
         assert list(df.columns) == ["期限", "收益率(%)"]
         # 取最新有值行（11-06），行内 NaN 期限（2年）不进结果

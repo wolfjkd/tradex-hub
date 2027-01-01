@@ -149,11 +149,11 @@ class TestAkshareFetcherParamCompat:
         fake_df = MagicMock()
         fake_df.empty = False
         with patch.object(akshare_fetchers, "_ak") as mock_ak:
-            mock_ak.return_value.stock_zh_a_hist.return_value = fake_df
+            mock_ak.return_value.stock_zh_a_hist_em.return_value = fake_df
             # 用 code= 调用（eltdx_data.py 的调用方式）
             akshare_fetchers.fetch_historical_kline(code="600519")
             # 验证 akshare 收到的 symbol 是 600519
-            call_kwargs = mock_ak.return_value.stock_zh_a_hist.call_args[1]
+            call_kwargs = mock_ak.return_value.stock_zh_a_hist_em.call_args[1]
             assert call_kwargs["symbol"] == "600519"
 
     def test_fetch_historical_kline_symbol_overrides_code(self):
@@ -162,9 +162,9 @@ class TestAkshareFetcherParamCompat:
         fake_df = MagicMock()
         fake_df.empty = False
         with patch.object(akshare_fetchers, "_ak") as mock_ak:
-            mock_ak.return_value.stock_zh_a_hist.return_value = fake_df
+            mock_ak.return_value.stock_zh_a_hist_em.return_value = fake_df
             akshare_fetchers.fetch_historical_kline(symbol="600519", code="000001")
-            call_kwargs = mock_ak.return_value.stock_zh_a_hist.call_args[1]
+            call_kwargs = mock_ak.return_value.stock_zh_a_hist_em.call_args[1]
             assert call_kwargs["symbol"] == "600519"
 
 

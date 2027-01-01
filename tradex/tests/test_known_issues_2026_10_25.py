@@ -364,7 +364,7 @@ class TestTradingCalendarFallback:
                  "2026-01-09", "2026-01-30"]
             )
         })
-        with patch("akshare.tool_trade_date_hist_sina", return_value=sina):
+        with patch("akshare.calendar_trade_date_hist_sina", return_value=sina):
             df = fetch_trading_calendar(year=2026, month=1)
 
         assert len(df) == 31                      # 整月每一天都在
@@ -390,7 +390,7 @@ class TestTradingCalendarFallback:
         from tradex.data_sources.akshare_fetchers import fetch_trading_calendar
 
         sina = pd.DataFrame({"trade_date": pd.to_datetime(["2026-01-05"])})
-        with patch("akshare.tool_trade_date_hist_sina", return_value=sina):
+        with patch("akshare.calendar_trade_date_hist_sina", return_value=sina):
             with pytest.raises(RuntimeError, match="仅覆盖到"):
                 fetch_trading_calendar(year=2026, month=6)
 
@@ -399,7 +399,7 @@ class TestTradingCalendarFallback:
 
         from tradex.data_sources.akshare_fetchers import fetch_trading_calendar
 
-        with patch("akshare.tool_trade_date_hist_sina", return_value=pd.DataFrame()):
+        with patch("akshare.calendar_trade_date_hist_sina", return_value=pd.DataFrame()):
             with pytest.raises(RuntimeError, match="返回空"):
                 fetch_trading_calendar(year=2026, month=1)
 

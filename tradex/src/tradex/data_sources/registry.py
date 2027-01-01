@@ -305,7 +305,7 @@ _SOURCE_TABLE: tuple[tuple[str, str, object, int, bool], ...] = (
     ("pmi_data", "nbs_official", macro_off.fetch_nbs_pmi, 1, False),
     ("bond_yield_curve", "chinabond_official", macro_off.fetch_chinabond_yield_curve, 1, False),
 # 2026-11-08：中债 yield_main 改版（JSON→JS 页面）主源解析空壳已按纪律抛出，
-# 东财 datacenter（akshare bond_zh_us_rate）挂第二源兜底国债曲线。
+# 东财 datacenter（akshare bond_zh_us_yield_em）挂第二源兜底国债曲线。
     ("bond_yield_curve", "em_bond_backup", akf.fetch_bond_yield_cn_backup, 100, False),
 # 2026-11-08 复活：v3.6.0 曾以 zealink 实现指数估值（后 DNS 死亡被剥离），
 # 现换中证官网 OSS 自动估值文件（oss-ch.csindex.com.cn，一手，xls）。

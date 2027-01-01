@@ -121,7 +121,7 @@ def fetch_realtime_quote(symbol: str = "", code: str = "", **kwargs):
     except Exception as e:
         logger.debug("stock_zh_a_spot_em failed: %s", e)
     # 源内 fallback: 新浪
-    df = ak.stock_zh_a_spot()
+    df = ak.stock_zh_a_spot_sina()
     if df is None or df.empty:
         raise RuntimeError("akshare realtime_quote returned empty (em+sina)")
     return df
@@ -140,7 +140,7 @@ def fetch_historical_kline(
     adjust: str = "qfq",
     **kwargs,
 ):
-    """历史 K 线（东方财富 stock_zh_a_hist）。返回中文列名 DataFrame。
+    """历史 K 线（东方财富 stock_zh_a_hist_em）。返回中文列名 DataFrame。
 
     兼容 symbol/code 两种参数名（SmartRouter 路由归一化）。
     v3.3.14: period 先做归一化(day/week/month → daily/weekly/monthly)，
@@ -153,7 +153,7 @@ def fetch_historical_kline(
         em_kwargs["start_date"] = start_date
     if end_date:
         em_kwargs["end_date"] = end_date
-    return ak.stock_zh_a_hist(**em_kwargs)
+    return ak.stock_zh_a_hist_em(**em_kwargs)
 
 
 # ============================================================
@@ -166,8 +166,8 @@ def fetch_index_daily_amount(symbol: str = "", code: str = "", days: int = 6, **
     主源：东方财富 push2his（历史K线域名，直连，curl_cffi 绕过系统代理）。
       返回字段 f51-f61 = [日期, 开, 收, 高, 低, 成交量(手), 成交额(元), 振幅, 涨跌幅, 涨跌额, 换手率]，
       其中 成交额 在第7位（index 6）。
-    备源1：腾讯财经 stock_zh_index_daily_tx（直连可达，仅 成交量(手)，无成交额）。
-    备源2：东方财富 stock_zh_index_daily_em（含 成交量+成交额；当前网络拓扑下 push2 直连常 RemoteDisconnected）。
+    备源1：腾讯财经 index_zh_daily_tx（直连可达，仅 成交量(手)，无成交额）。
+    备源2：东方财富 index_zh_daily_em（含 成交量+成交额；当前网络拓扑下 push2 直连常 RemoteDisconnected）。
     返回最近 days 个交易日的 [日期, 成交量(手), 成交额(元)]。
     兼容 symbol/code 两种参数名（symbol 用 sh000001 / sz399001 / sz399006 等格式）。
     """
@@ -184,13 +184,13 @@ def fetch_index_daily_amount(symbol: str = "", code: str = "", days: int = 6, **
 
     # 备源1：腾讯财经（amount 列实为成交量(手)，无成交额）
     try:
-        df = ak.stock_zh_index_daily_tx(symbol=sym)
+        df = ak.index_zh_daily_tx(symbol=sym)
         src = "tx"
     except Exception as e_tx:
-        logger.debug("stock_zh_index_daily_tx(%s) failed: %s", sym, e_tx)
+        logger.debug("index_zh_daily_tx(%s) failed: %s", sym, e_tx)
         # 备源2：东方财富（含 成交量 + 成交额）
         try:
-            df = ak.stock_zh_index_daily_em(symbol=sym)
+            df = ak.index_zh_daily_em(symbol=sym)
             src = "em"
         except Exception as e_em:
             raise RuntimeError(
@@ -201,8 +201,8 @@ def fetch_index_daily_amount(symbol: str = "", code: str = "", days: int = 6, **
         raise RuntimeError(f"index daily empty for {sym} (src={src})")
 
     # 列名兼容：
-    #  - 东财 stock_zh_index_daily_em：含 成交量 + 成交额 两列
-    #  - 腾讯 stock_zh_index_daily_tx：仅 amount 列，且该列实为「成交量(手)」
+    #  - 东财 index_zh_daily_em：含 成交量 + 成交额 两列
+    #  - 腾讯 index_zh_daily_tx：仅 amount 列，且该列实为「成交量(手)」
     cols_lower = {str(c).lower(): c for c in df.columns}
     has_volume = any(k in cols_lower for k in ("volume", "vol", "成交量"))
     has_amount_name = any(k in cols_lower for k in ("amount", "amt", "成交额", "成交额(元)"))
@@ -345,7 +345,7 @@ def fetch_valuation(
       - dividend_detail:  分红明细（stock_history_dividend_detail）
       - dividend_cninfo:  分红明细（巨潮，stock_dividend_cninfo）
       - circulate_holder: 流通股东（stock_circulate_stock_holder）
-      - rank_forecast:    分析师评级（stock_rank_forecast_cninfo）
+      - rank_forecast:    分析师评级（stock_rating_forecast_cninfo）
     """
     ak = _ak()
     if endpoint == "baidu":
@@ -359,7 +359,7 @@ def fetch_valuation(
     if endpoint == "circulate_holder":
         return ak.stock_circulate_stock_holder(symbol=symbol)
     if endpoint == "rank_forecast":
-        return ak.stock_rank_forecast_cninfo()
+        return ak.stock_rating_forecast_cninfo()
     raise ValueError(f"Unknown valuation endpoint: {endpoint}")
 
 
@@ -475,28 +475,28 @@ def fetch_industry_data(
 def fetch_market_overview(symbol: str = "", **kwargs):
     """主要指数实时行情。返回 DataFrame（含 最新价/涨跌幅/成交量/成交额 等）。
 
-    主源：新浪/腾讯 stock_zh_index_spot_sina（直连可达，成交额单位=元，数据正确）。
-    备源：东方财富 stock_zh_index_spot_em（当前网络拓扑下 push2 直连常 RemoteDisconnected，
+    主源：新浪/腾讯 index_zh_spot_sina（直连可达，成交额单位=元，数据正确）。
+    备源：东方财富 index_zh_spot_em（当前网络拓扑下 push2 直连常 RemoteDisconnected，
     失败时自动降级新浪源）。
-    注意：旧版 akshare 的 stock_zh_index_spot 已改名 stock_zh_index_spot_sina，直接调用会
-    AttributeError，故主源改用 _sina 后缀接口。
+    注意：akshare 1.20.44 将新浪指数行情接口更名为 index_zh_spot_sina，
+    旧名直接调用会 AttributeError，故主源改用新名。
     """
     ak = _ak()
     if symbol:
         # 指定系列指数时走东财（带 symbol 参数过滤）
         try:
-            return ak.stock_zh_index_spot_em(symbol=symbol)
+            return ak.index_zh_spot_em(symbol=symbol)
         except Exception as e_em:
-            logger.debug("stock_zh_index_spot_em(%s) failed: %s", symbol, e_em)
-            return ak.stock_zh_index_spot_sina()
+            logger.debug("index_zh_spot_em(%s) failed: %s", symbol, e_em)
+            return ak.index_zh_spot_sina()
     try:
-        df = ak.stock_zh_index_spot_sina()
+        df = ak.index_zh_spot_sina()
         if df is not None and not df.empty:
             return df
     except Exception as e:
-        logger.debug("stock_zh_index_spot_sina failed: %s", e)
+        logger.debug("index_zh_spot_sina failed: %s", e)
     # 备源：东方财富
-    return ak.stock_zh_index_spot_em()
+    return ak.index_zh_spot_em()
 
 
 # ============================================================
@@ -550,7 +550,7 @@ def fetch_news_data(
     if endpoint == "stock_news_main_cx":
         return ak.stock_news_main_cx()
     if endpoint == "news_cctv":
-        return ak.news_cctv(date=date)
+        return ak.alternative_news_cctv(date=date)
     raise ValueError(f"Unknown news_data endpoint: {endpoint}")
 
 
@@ -583,7 +583,7 @@ def fetch_macro_data(
     if endpoint == "pmi":
         return ak.macro_china_pmi()
     if endpoint == "money_supply":
-        return ak.macro_china_money_supply()
+        return ak.macro_china_money_supply_em()
     if endpoint == "fx_spot":
         return ak.fx_spot_quote()
     if endpoint == "bond_yield":
@@ -746,17 +746,17 @@ def fetch_dragon_tiger(code: str = "", trade_date: str = "", look_back_days: int
 # ============================================================
 
 def fetch_industry_comparison(code: str = "", trade_date: str = "", top_n: int = 20, **kwargs) -> dict:
-    """行业对比（akshare stock_sector_fund_flow_rank）。返回与 em_push2 源相同的 dict 结构。"""
+    """行业对比（akshare stock_fund_flow_sector_rank_em）。返回与 em_push2 源相同的 dict 结构。"""
     ak = _ak()
     if not trade_date:
         trade_date = datetime.now().strftime("%Y-%m-%d")
     result: dict = {
-        "source": "AKShare stock_sector_fund_flow_rank",
+        "source": "AKShare stock_fund_flow_sector_rank_em",
         "date": trade_date,
         "code": code or None,
         "industries": [],
     }
-    df = ak.stock_sector_fund_flow_rank(indicator="今日", sector_type="行业资金流")
+    df = ak.stock_fund_flow_sector_rank_em(indicator="今日", sector_type="行业资金流")
     if df is None or df.empty:
         raise RuntimeError("AKShare 行业资金流数据为空")
 
@@ -970,7 +970,7 @@ def fetch_profit_forecast(symbol: str = "", **kwargs) -> dict:
 def fetch_baidu_economic_calendar(date: str = "", **kwargs) -> pd.DataFrame:
     """百度股市通经济数据日历。
 
-    调用 ak.news_economic_baidu(date=date) 获取每日经济数据发布日程。
+    调用 ak.macro_calendar_baidu(date=date) 获取每日经济数据发布日程。
 
     Args:
         date: 查询日期，格式 "YYYYMMDD"。默认为当日
@@ -982,7 +982,7 @@ def fetch_baidu_economic_calendar(date: str = "", **kwargs) -> pd.DataFrame:
     if not date:
         date = datetime.now().strftime("%Y%m%d")
     try:
-        df = ak.news_economic_baidu(date=date)
+        df = ak.macro_calendar_baidu(date=date)
         if df is None or df.empty:
             # QI-STD-26（工单 17）：akshare 空表主因是上游风控/断源，不再折叠空表
             # （与下方 except 的 v3.3.15 不吞异常纪律同向）。
@@ -1005,9 +1005,9 @@ def fetch_baidu_trade_notify(endpoint: str = "suspend", date: str = "", **kwargs
     """百度股市通交易提醒（多 endpoint 分派）。
 
     endpoint:
-      - suspend:     停复牌提醒（ak.news_trade_notify_suspend_baidu）
-      - dividend:    分红派息提醒（ak.news_trade_notify_dividend_baidu）
-      - report_time: 财报发行时间（ak.news_report_time_baidu）
+      - suspend:     停复牌提醒（ak.stock_calendar_suspend_baidu）
+      - dividend:    分红派息提醒（ak.stock_calendar_dividend_baidu）
+      - report_time: 财报发行时间（ak.stock_calendar_report_baidu）
 
     Args:
         endpoint: 提醒类型
@@ -1021,11 +1021,11 @@ def fetch_baidu_trade_notify(endpoint: str = "suspend", date: str = "", **kwargs
         date = datetime.now().strftime("%Y%m%d")
     try:
         if endpoint == "suspend":
-            df = ak.news_trade_notify_suspend_baidu(date=date)
+            df = ak.stock_calendar_suspend_baidu(date=date)
         elif endpoint == "dividend":
-            df = ak.news_trade_notify_dividend_baidu(date=date)
+            df = ak.stock_calendar_dividend_baidu(date=date)
         elif endpoint == "report_time":
-            df = ak.news_report_time_baidu(date=date)
+            df = ak.stock_calendar_report_baidu(date=date)
         else:
             raise ValueError(f"Unknown baidu_trade_notify endpoint: {endpoint}")
         if df is None or df.empty:
@@ -1043,7 +1043,7 @@ def fetch_baidu_trade_notify(endpoint: str = "suspend", date: str = "", **kwargs
 # ============================================================
 # index_news_sentiment — 指数新闻情绪（主源已退役，见下）
 # ============================================================
-# 【已退役】原 `fetch_index_news_sentiment`（走 ak.index_news_sentiment_scope →
+# 【已退役】原 `fetch_index_news_sentiment`（走 ak.index_news_sentiment_scope（1.20.54 已移除） →
 # www.chinascope.com/inews/senti/index）**上游永久失效，函数已删除**。
 #
 # 实测铁证（非猜测，可复现）：
@@ -1471,7 +1471,7 @@ def fetch_trading_calendar(year: int = 0, month: int = 0, **kwargs) -> pd.DataFr
         month = datetime.now().month
 
     ak = _ak()
-    df = ak.tool_trade_date_hist_sina()
+    df = ak.calendar_trade_date_hist_sina()
     if df is None or df.empty:
         raise RuntimeError("sina 交易日清单返回空")
     if "trade_date" not in df.columns:
@@ -1532,7 +1532,7 @@ def fetch_trading_calendar(year: int = 0, month: int = 0, **kwargs) -> pd.DataFr
 # 国债收益率备源 — bond_yield_curve 第二源（2026-11-08）
 # ============================================================
 # 中债 yield_main 接口改版（JSON→JS 填充页面），主源 chinabond_official 解析
-# 出空壳已按纪律抛出；本 fetcher 走东财 datacenter（akshare bond_zh_us_rate）
+# 出空壳已按纪律抛出；本 fetcher 走东财 datacenter（akshare bond_zh_us_yield_em）
 # 兜底国债曲线。仅支持 curve=国债（信用债曲线无对应上游，抛出走记账）。
 
 
