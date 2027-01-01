@@ -226,9 +226,9 @@ def _load_ohlcv_akshare(code: str, curr_date: str) -> pd.DataFrame:
     if chosen_source == "腾讯" and "Volume" in df.columns:
         # 口径统一为「手」：akshare 1.21.6 起 stock_zh_a_hist_tx 的 volume 统一为「股」
         # （上游 _tx_volume_multiplier：sh688/sh689 ×1，其余 ×100，结果都是股）；
-        # 东财主源 stock_zh_a_hist_em 的「成交量」实测为「手」，故腾讯源 /100 → 手。
-        # 所有代码同一公式（含科创板 sh688/sh689，1.21.6 已是股 → /100 同样是手），
-        # 不要按代码段分叉，也不要按上游口径改回 ×100。
+        # 东财主源 stock_zh_a_hist_em 的「成交量」口径为「手」（DEP-AKSHARE-121 T3 期间东财
+        # push2 限流未直采，以 1.20.21 基线 ×100 与 eltdx 独立源交叉核对一致），故腾讯源
+        # /100 → 手。所有代码同一公式（含科创板 sh688/sh689），不要按代码段分叉或改回 ×100。
         df["Volume"] = pd.to_numeric(df["Volume"], errors="coerce") / 100.0
 
     if "Date" in df.columns:

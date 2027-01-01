@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
     `DataParsingError`（1.21.6 新增）不再被吞，直接抛出交 SmartRouter 记失败降级。
     **本仓口径为「手」，与上游「统一为股」方向相反，请勿改回 ×100。**
   - `astock_signals.indicators._load_ohlcv_akshare`：腾讯备源 `stock_zh_a_hist_tx` 的 `Volume` 统一 `/100` → 手
-    （东财主源 `stock_zh_a_hist_em`「成交量」实测为手；全部代码同一公式，含科创板 sh688/sh689）。
+    （东财主源 `stock_zh_a_hist_em`「成交量」口径为手；T3 期间东财 push2 限流未直采，以 1.20.21 基线（手值 ×100=1.21.6 股值）
+    与 eltdx 独立源交叉核对一致；全部代码同一公式，含科创板 sh688/sh689）。
 - **`stock_notice_report` 默认公告窗口变化（行为变化）**：我方不传 `date`，akshare 1.21.6 上游默认日期由 `20220511`
   刷新为 `20261113` → `news_data(endpoint="stock_notice_report")` 默认调用返回近端公告（实测 1582 行、公告日期均为
   2026-11-13），不再是 2022-05-11 历史日；`symbol` 仍按上游语义作为「报告类型」透传，语义未改。
