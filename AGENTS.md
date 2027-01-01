@@ -70,6 +70,8 @@
   `scripts/check_undeclared_imports.py`（import×声明比对，传递依赖侥幸防线，白名单=设计内可选依赖）、
   `scripts/check_pyflakes.py`（pyflakes 全仓零告警：F821 未定义名 + F401 未用 import + F841 未用局部变量，NameError 级与卫生类双重防线；F401/F841 支持 `# noqa` 书面豁免，2026-11-30 #63 扩门）、
   `scripts/check_exit_shapes.py`（MCP 出口形态 AST 枚举 × EXEMPTIONS.md 表一比对，`--list` 全量三列清单）、
+  `scripts/check_akshare_names.py`（akshare 已改名旧名零引用 + `_POOL_AK_FUNCS` 等动态名字表 hasattr，DEP-AKSHARE-121 T4；旧名→新名→版本唯一维护点 RENAMED 表）、
+  `scripts/probe_akshare_surface.py`（akshare 21 新名 hasattr + 关键接口真实取值网络探针，**手动 CLI**，不挂门（真连网））、
   `scripts/check_readme_counts.py`（README 计数 vs 实跑）、
   `scripts/check_changelog_claims.py`（CHANGELOG 措辞 vs git log，`--selftest` 自证）；
   `scripts/check_mcp_venv.py`（WorkBuddy 托管 venv 自检，**手动 CLI**（依赖本机 WorkBuddy 环境，不挂门）：

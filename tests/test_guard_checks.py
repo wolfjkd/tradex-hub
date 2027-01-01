@@ -9,6 +9,7 @@
 - check_undeclared_imports.main()   → 0 import×声明比对全过（2026-11-14 Issue #2 护栏）
 - check_pyflakes.main()             → 0 全仓零告警：F821 未定义名 + F401/F841（2026-11-22 QI-RETRO-03 护栏，2026-11-30 #63 扩门）
 - check_exit_shapes.main()          → 0 MCP 出口形态 × EXEMPTIONS 表一一致（2026-11-22 QI-RETRO-02 护栏）
+- check_akshare_names.main()        → 0 akshare 旧名零引用 + 动态名字表 hasattr（DEP-AKSHARE-121 T4 护栏）
 - REST 端点数断言另见 tests/test_rest_count.py（独立更快）
 """
 
@@ -44,6 +45,14 @@ class TestGuardChecksMain:
         from check_pyflakes import main
 
         assert main() == 0, "存在 F821 未定义名或 F401/F841 卫生债（NameError 级零容忍；F401/F841 可用 # noqa 书面豁免）——不带病挂门"
+
+    def test_akshare_names(self):
+        from check_akshare_names import main
+
+        assert main() == 0, (
+            "命中 akshare 已改名旧名或动态名字表属性缺失——看脚本输出定位"
+            "（旧名映射唯一维护点：scripts/check_akshare_names.py RENAMED 表）"
+        )
 
     def test_exit_shapes(self):
         from check_exit_shapes import main
