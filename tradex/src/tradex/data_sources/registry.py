@@ -217,8 +217,11 @@ _SOURCE_TABLE: tuple[tuple[str, str, object, int, bool], ...] = (
 # ── v3.3.0 新增：新闻/资讯类数据源 ──
     ("baidu_economic_calendar", "akshare_baidu_economic", akf.fetch_baidu_economic_calendar, 1, False),
     ("baidu_trade_notify", "akshare_baidu_notify", akf.fetch_baidu_trade_notify, 1, False),
-# index_news_sentiment 的旧主源 akshare_index_sentiment 已退役（上游 chinascope
-# 永久失效），改由下方 v3.3.15 区块统一装配主源+备源，故此处不再注册。
+# index_news_sentiment 的旧主源 akshare_index_sentiment 已退役（其上游 chinascope
+# 接口已撤下、永久失效；1.20.54 起 akshare 亦移除该函数），改由下方 v3.3.15 区块
+# 统一装配主源+备源，故此处不再注册。
+# （注：「退役 / 永久失效」只指 chinascope 旧主源；现注册的 legu_activity 实测受阻
+#  情况见下方 index_news_sentiment 注册块）
     ("futures_news", "akshare_futures_news", akf.fetch_futures_news, 1, False),
     ("sina_finance_news", "sina_direct", nf.fetch_sina_finance_news, 1, False),
     ("hot_search", "akshare_hot_search", akf.fetch_hot_search_baidu, 1, False),
@@ -245,8 +248,13 @@ _SOURCE_TABLE: tuple[tuple[str, str, object, int, bool], ...] = (
 # 指数情绪：**主源整体重装**（旧主源 akshare_index_sentiment 已退役）。
 # 旧主源上游 chinascope 永久失效（端点 301 跳官网首页、返 text/html，
 # akshare 内部 r.json() 必然 JSONDecodeError，与 SSL 无关），源与配套的
-# 全局 SSL hack 一并删除。现把实测可用的乐咕乐股「赚钱效应」提为主源，
-# 并补同花顺涨跌分布作跨上游备源（两者上游不同，非同生共死）。
+# 全局 SSL hack 一并删除。现把乐咕乐股「赚钱效应」注册为主源（legu_activity，prio=1），
+# 并补同花顺涨跌分布作跨上游备源（ths_distribution，prio=100；两者上游不同，非同生共死）。
+# ⚠️ DEP-AKSHARE-121 T3 实测（2027-01-01，akshare 1.21.6）：ak.stock_market_activity_legu()
+#   匿名请求被乐咕 WAF 拦截（/human-challenge 滑块验证，解析报 AttributeError；
+#   带完整浏览器头则 302 跳 /login，页面需登录），未能返回 12 行 item/value。
+#   本块注册条目与 prio 维持不变（legu 未转正）；实测 SmartRouter 链路自动降级到
+#   备源 ths_distribution（11 行，取数成功）。
 # 注意：备源必须返回 DataFrame —— 工具层 get_market_sentiment 写的是
 # `df is None or df.empty`，若给 dict（如 ths_market_breadth）会 AttributeError。
     ("index_news_sentiment", "legu_activity", akf.fetch_market_sentiment_legu, 1, False),

@@ -160,14 +160,36 @@ def fetch_historical_kline(
 # index_daily_amount — 指数历史日K成交额（量能对比数据源）
 # ============================================================
 
+# 指数日 K 列名别名（按语义取列；不同上游大小写/中英文不一）
+_INDEX_VOLUME_COL_ALIASES = ("volume", "vol", "成交量")
+_INDEX_AMOUNT_COL_ALIASES = ("amount", "amt", "成交额", "成交额(元)")
+
+
+def _is_data_parsing_error(exc: BaseException) -> bool:
+    """判定 akshare 1.21.6 新增的 DataParsingError（列结构/字段不足）。
+
+    按类名判定而非 import 上游异常树（与 SmartRouter._classify_failure 同风格，
+    避免对 akshare.exceptions 类路径产生硬绑定）。
+    """
+    return type(exc).__name__ == "DataParsingError"
+
+
 def fetch_index_daily_amount(symbol: str = "", code: str = "", days: int = 6, **kwargs):
     """指数历史日K 量能序列（供盘后复盘「量能对比」柱状图）。
 
     主源：东方财富 push2his（历史K线域名，直连，curl_cffi 绕过系统代理）。
       返回字段 f51-f61 = [日期, 开, 收, 高, 低, 成交量(手), 成交额(元), 振幅, 涨跌幅, 涨跌额, 换手率]，
       其中 成交额 在第7位（index 6）。
-    备源1：腾讯财经 index_zh_daily_tx（直连可达，仅 成交量(手)，无成交额）。
-    备源2：东方财富 index_zh_daily_em（含 成交量+成交额；当前网络拓扑下 push2 直连常 RemoteDisconnected）。
+    备源1：腾讯财经 index_zh_daily_tx（直连可达）。
+      akshare 1.21.6 起返回 8 列 date/open/close/high/low/volume/turnover/amount：
+        volume = 股（上游 _tx_volume_multiplier：仅 sh688/sh689 ×1，其余 ×100，结果均为股），
+        turnover = 小数（/100），amount = 元（×10000）。
+      **本仓口径统一为「手」**（与主源 push2his、备源2 index_zh_daily_em 的成交量(手)一致）：
+        腾讯备源 volume 在本函数内 /100 → 手；不要按上游「统一为股」改回 ×100。
+      amount 保留「元」并逐行标 _amount_source="tx"（不再依赖新浪实时回填兜底）。
+      字段不足时上游抛 DataParsingError（1.21.6 新增）——本函数不吞、直接抛出，
+      交 SmartRouter 记失败并降级。
+    备源2：东方财富 index_zh_daily_em（volume=手、amount=元；当前网络拓扑下 push2 直连常 RemoteDisconnected）。
     返回最近 days 个交易日的 [日期, 成交量(手), 成交额(元)]。
     兼容 symbol/code 两种参数名（symbol 用 sh000001 / sz399001 / sz399006 等格式）。
     """
@@ -182,54 +204,61 @@ def fetch_index_daily_amount(symbol: str = "", code: str = "", days: int = 6, **
     except Exception as e_push2his:
         logger.debug("push2his index daily(%s) failed: %s", sym, e_push2his)
 
-    # 备源1：腾讯财经（amount 列实为成交量(手)，无成交额）
+    # 备源1：腾讯财经（1.21.6 起 8 列：volume=股 / turnover=小数 / amount=元）
     try:
         df = ak.index_zh_daily_tx(symbol=sym)
         src = "tx"
     except Exception as e_tx:
+        if _is_data_parsing_error(e_tx):
+            # 1.21.6 新增列结构异常：不吞、不做源内静默兜底，抛出交 SmartRouter 降级记账
+            logger.warning("index_zh_daily_tx(%s) DataParsingError: %s", sym, e_tx)
+            raise
         logger.debug("index_zh_daily_tx(%s) failed: %s", sym, e_tx)
-        # 备源2：东方财富（含 成交量 + 成交额）
+        # 备源2：东方财富（volume=手 + amount=元）
         try:
             df = ak.index_zh_daily_em(symbol=sym)
             src = "em"
         except Exception as e_em:
+            if _is_data_parsing_error(e_em):
+                logger.warning("index_zh_daily_em(%s) DataParsingError: %s", sym, e_em)
+                raise
             raise RuntimeError(
                 f"index daily failed all (push2his, tx({e_tx}), em({e_em})) for {sym}"
-            )
+            ) from e_em
 
     if df is None or df.empty:
         raise RuntimeError(f"index daily empty for {sym} (src={src})")
 
-    # 列名兼容：
-    #  - 东财 index_zh_daily_em：含 成交量 + 成交额 两列
-    #  - 腾讯 index_zh_daily_tx：仅 amount 列，且该列实为「成交量(手)」
-    cols_lower = {str(c).lower(): c for c in df.columns}
-    has_volume = any(k in cols_lower for k in ("volume", "vol", "成交量"))
-    has_amount_name = any(k in cols_lower for k in ("amount", "amt", "成交额", "成交额(元)"))
-
-    amt_col = None
-    if has_volume and has_amount_name:
-        # 东财：volume=成交量(手)，amount=成交额(元)
-        vol_col = next(c for c in df.columns if str(c).lower() in ("volume", "vol", "成交量"))
-        amt_col = next(c for c in df.columns if str(c).lower() in ("amount", "amt", "成交额", "成交额(元)"))
-    elif has_amount_name and not has_volume:
-        # 腾讯：仅 amount 列，实为成交量(手)
-        vol_col = next(c for c in df.columns if str(c).lower() in ("amount", "amt", "成交额", "成交额(元)"))
-    else:
-        vol_col = df.columns[-1]
+    # 按列语义取列（不再用「有无 volume 列」猜源）：
+    #   tx（1.21.6）：volume=股 / amount=元 / turnover=小数
+    #   em（index_zh_daily_em）：volume=手 / amount=元
+    cols_lower = {str(c).strip().lower(): c for c in df.columns}
+    vol_col = next((cols_lower[k] for k in _INDEX_VOLUME_COL_ALIASES if k in cols_lower), None)
+    amt_col = next((cols_lower[k] for k in _INDEX_AMOUNT_COL_ALIASES if k in cols_lower), None)
+    if vol_col is None:
+        raise RuntimeError(
+            f"index daily({sym}) src={src} 缺少成交量列，实际列={[str(c) for c in df.columns]}"
+        )
 
     df = df.tail(int(days))
     out = []
     for _, r in df.iterrows():
-        vol = float(r.get(vol_col)) if vol_col and r.get(vol_col) is not None else 0.0
+        vol = float(r.get(vol_col)) if r.get(vol_col) is not None else 0.0
+        if src == "tx":
+            # 1.21.6 腾讯 volume 统一为股；本仓统一为手 → /100。
+            # 所有代码同一公式（含科创板 sh688/sh689 已是股），不按代码段分叉。
+            vol = vol / 100.0
         amt = float(r.get(amt_col)) if amt_col and r.get(amt_col) is not None else None
-        out.append({
+        row = {
             "date": str(r.get("date", "")),
             "volume": vol,          # 成交量(手)
-            "amount": amt,         # 成交额(元)，东财源才有；腾讯源为 None
-        })
+            "amount": amt,          # 成交额(元)
+        }
+        if src == "tx" and amt is not None:
+            row["_amount_source"] = "tx"
+        out.append(row)
 
-    # 兜底：腾讯/东财备源仅返回成交量时，用新浪实时补齐「今日成交额(元)」，
+    # 兜底：仍无 amount 的源（保留给「无成交额列」的源），用新浪实时补齐「今日成交额(元)」，
     # 保证盘后复盘量能对比可用「亿元」口径而非仅成交量。
     if all(d.get("amount") is None for d in out):
         try:
@@ -543,6 +572,10 @@ def fetch_news_data(
             return ak.stock_report_disclosure(period=date)
         return ak.stock_report_disclosure()
     if endpoint == "stock_notice_report":
+        # 不传 date：跟随上游默认日期窗口（DEP-AKSHARE-121 T3 确认现状，不改语义）。
+        # akshare 1.20.57 起该默认由 20220511 刷新为 20261113（1.21.6 实测仍为 20261113），
+        # 公告落在近端而非 2022-05-11 历史日。注意：symbol 是「报告类型」（全部/重大事项/…），
+        # 不是股票代码。
         kw = {}
         if symbol:
             kw["symbol"] = symbol
@@ -587,7 +620,11 @@ def fetch_macro_data(
     if endpoint == "fx_spot":
         return ak.fx_spot_quote()
     if endpoint == "bond_yield":
-        return ak.bond_china_yield(start_date="", end_date="")
+        # 修复既存隐患（DEP-AKSHARE-121 T3）：此前显式传 start_date=""/end_date=""，
+        # akshare 会把空串切成 "--" 打给 chinabond → 1.20.21 实测抛
+        # ValueError: No tables found（1.21.6 下同样失败，与升级无关的既存问题）。
+        # 不传参吃上游默认窗口（1.21.6 默认 20251123–20261113），实测返回非空。
+        return ak.bond_china_yield()
     if endpoint == "margin_em":
         # akshare 1.19.1 移除了 stock_margin_em（东财融资融券汇总），
         # 改用 stock_margin_sse（上交所融资融券汇总）作为汇总级数据源，
@@ -1041,10 +1078,12 @@ def fetch_baidu_trade_notify(endpoint: str = "suspend", date: str = "", **kwargs
 
 
 # ============================================================
-# index_news_sentiment — 指数新闻情绪（主源已退役，见下）
+# index_news_sentiment — 指数新闻情绪（旧主源已退役，现主源 legu 转正）
 # ============================================================
 # 【已退役】原 `fetch_index_news_sentiment`（走 ak.index_news_sentiment_scope（1.20.54 已移除） →
 # www.chinascope.com/inews/senti/index）**上游永久失效，函数已删除**。
+# 注：此处「已退役 / 永久失效」只指 chinascope 旧主源；
+#     legu_activity 是接替后的现主源，与 chinascope 无关。
 #
 # 实测铁证（非猜测，可复现）：
 #   curl -kL "https://www.chinascope.com/inews/senti/index?period=YEAR"

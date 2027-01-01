@@ -165,7 +165,11 @@ def _load_ohlcv(
 
 
 def _load_ohlcv_akshare(code: str, curr_date: str) -> pd.DataFrame:
-    """Load OHLCV from AKShare (东方财富 + 腾讯备用)."""
+    """Load OHLCV from AKShare (东方财富 + 腾讯备用).
+
+    Volume 口径统一为「手」：东财主源「成交量」即手；腾讯备源（akshare 1.21.6 起
+    volume 统一为股）在下方 /100 归一回手。
+    """
     import akshare as ak
 
     start_date = (
@@ -191,10 +195,12 @@ def _load_ohlcv_akshare(code: str, curr_date: str) -> pd.DataFrame:
 
     df = None
     last_error = None
+    chosen_source = None
     for name, fn, kwargs in sources:
         try:
             df = fn(**kwargs)
             if df is not None and not df.empty:
+                chosen_source = name
                 break
         except Exception as e:
             last_error = e
@@ -216,6 +222,14 @@ def _load_ohlcv_akshare(code: str, curr_date: str) -> pd.DataFrame:
     df = df.rename(columns=col_map)
     needed = ["Date", "Open", "High", "Low", "Close", "Volume"]
     df = df[[c for c in needed if c in df.columns]]
+
+    if chosen_source == "腾讯" and "Volume" in df.columns:
+        # 口径统一为「手」：akshare 1.21.6 起 stock_zh_a_hist_tx 的 volume 统一为「股」
+        # （上游 _tx_volume_multiplier：sh688/sh689 ×1，其余 ×100，结果都是股）；
+        # 东财主源 stock_zh_a_hist_em 的「成交量」实测为「手」，故腾讯源 /100 → 手。
+        # 所有代码同一公式（含科创板 sh688/sh689，1.21.6 已是股 → /100 同样是手），
+        # 不要按代码段分叉，也不要按上游口径改回 ×100。
+        df["Volume"] = pd.to_numeric(df["Volume"], errors="coerce") / 100.0
 
     if "Date" in df.columns:
         df["Date"] = pd.to_datetime(df["Date"])

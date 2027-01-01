@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ## [Unreleased]
 
+### Changed（DEP-AKSHARE-121 T3 · akshare 1.21.6 语义 / 口径 / 默认日期适配）
+- **口径统一为「手」（腾讯日 K 备源）**：akshare 1.21.6 将腾讯日 K 的 volume 统一为「股」（1.20.21 为手），
+  本仓下游口径（push2his 主源 / 东财 `index_zh_daily_em` / `stock_zh_a_hist_em` 的成交量）为「手」，故两处备源反向归一：
+  - `fetch_index_daily_amount`（`index_daily_amount` 源 akshare）：腾讯备源 `index_zh_daily_tx` 1.21.6 起为 8 列
+    （`volume`=股 / `turnover`=小数 / `amount`=元），按列语义解析，`volume` 统一 `/100` → 手；`amount` 保留「元」并逐行标
+    `_amount_source="tx"`（不再依赖新浪实时回填）；分支不再用「有无 volume 列」猜源；字段不足时上游抛
+    `DataParsingError`（1.21.6 新增）不再被吞，直接抛出交 SmartRouter 记失败降级。
+    **本仓口径为「手」，与上游「统一为股」方向相反，请勿改回 ×100。**
+  - `astock_signals.indicators._load_ohlcv_akshare`：腾讯备源 `stock_zh_a_hist_tx` 的 `Volume` 统一 `/100` → 手
+    （东财主源 `stock_zh_a_hist_em`「成交量」实测为手；全部代码同一公式，含科创板 sh688/sh689）。
+- **`stock_notice_report` 默认公告窗口变化（行为变化）**：我方不传 `date`，akshare 1.21.6 上游默认日期由 `20220511`
+  刷新为 `20261113` → `news_data(endpoint="stock_notice_report")` 默认调用返回近端公告（实测 1582 行、公告日期均为
+  2026-11-13），不再是 2022-05-11 历史日；`symbol` 仍按上游语义作为「报告类型」透传，语义未改。
+- **legu 主源未转正（实测受阻记录）**：`stock_market_activity_legu` 在 akshare 1.21.6 匿名调用被乐咕 WAF 拦截
+  （普通请求返回 `/human-challenge` 滑块验证页、解析报 `AttributeError: 'NoneType' object has no attribute 'get_text'`；
+  带完整浏览器头则跳转 `/login`，页面需登录），**未能复现「12 行 item/value」**，故 legu 主源不转为「已实测可用」；
+  `index_news_sentiment` 注册条目与 prio 维持不变（legu_activity prio=1 / ths_distribution prio=100），
+  真实链路自动降级到备源 `ths_distribution` 取数成功（11 行）；仅更新 registry 注释与
+  `fetch_market_sentiment_legu` docstring 叙述，注册条目 / prio / 计数不变。
+
+### Fixed
+- **`bond_china_yield` 显式空串参数（既存隐患，与 akshare 升级无关）**：`fetch_macro_data(endpoint="bond_yield")`
+  此前显式传 `start_date=""` / `end_date=""`，akshare 会把空串切成 `"--"` 打给 chinabond → 1.20.21 实测抛
+  `ValueError: No tables found`（1.21.6 下同样失败）。改为不传参吃上游默认窗口（1.21.6 默认 `20251123`–`20261113`），
+  实测返回 726 行非空（日期 2025-11-24 ~ 2026-11-13）。
+
 ---
 
 ## [3.12.0] - 2026-12-31（KPL 市场情绪三面板 + 竞价榜鉴权与权限位诊断 + eltdx 3.4.3 升级）

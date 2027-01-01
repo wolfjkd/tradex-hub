@@ -263,17 +263,22 @@ def fetch_baidu_economic_calendar_bak(date: str = "", **kwargs) -> pd.DataFrame:
 
 
 def fetch_market_sentiment_legu(**kwargs) -> pd.DataFrame:
-    """A股市场情绪备源（乐咕乐股「赚钱效应分析」，非东财、非 chinascope）。
+    """A股市场情绪源（乐咕乐股「赚钱效应分析」，非东财、非 chinascope）。
 
-    v3.3.15 新增，服务 index_news_sentiment 的兜底。
+    registry 注册为 index_news_sentiment 的 legu_activity（prio=1）；
+    同花顺涨跌分布（ths_distribution，prio=100）为跨上游备源。
 
-    背景（实测结论）：主源 akshare index_news_sentiment_scope（1.20.54 已移除）的上游
-    www.chinascope.com 已**不再提供 JSON 接口**，现在返回 HTML 页面
-    （content-type: text/html，正文是 <!DOCTYPE html>），任何客户端都拿不到数据 ——
-    属上游永久失效，非本机网络/证书问题。
-
-    本备源给出标准 A股市场情绪口径（上涨/下跌/涨停/跌停家数、真实涨跌幅、
-    活跃度等），来自 legulegu.com，与主源完全独立。
+    沿革（实测记录）：
+      - 旧主源 akshare index_news_sentiment_scope（1.20.54 已移除）的上游
+        www.chinascope.com 已不再提供 JSON 接口（返回 HTML，属上游永久失效），
+        旧源已退役；「永久失效」仅指 chinascope，与本函数无关。
+      - 乐咕接口在 akshare 1.20.21 因页面改版失败（ValueError: No tables found），
+        上游 1.20.99 修复了解析。
+      - DEP-AKSHARE-121 T3 实测（1.21.6，2027-01-01）：匿名请求
+        legulegu.com/stockdata/market-activity 被乐咕 WAF 拦截 —— 普通请求返
+        /human-challenge 滑块验证页（解析报 AttributeError: 'NoneType' has no
+        attribute 'get_text'），带完整浏览器头则跳转 /login（页面需登录）。
+        本次未能验证「12 行 item/value」，legu 未转正；注册条目与 prio 维持不变。
     """
     ak = _ak()
     df = ak.stock_market_activity_legu()
