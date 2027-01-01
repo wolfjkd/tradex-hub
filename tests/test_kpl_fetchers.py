@@ -369,7 +369,10 @@ class TestFetchKplBidding:
         from tradex.data_sources.kpl_fetchers import fetch_kpl_bidding_payload
 
         payload = {"errcode": "0", "status": 1, "day": "2026-12-02", "info": [["002969"]]}
-        with patch("tradex.data_sources.kpl_fetchers._kpl_get", return_value=payload):
+        with (
+            patch("tradex.data_sources.kpl_fetchers._bidding_auth", return_value=self._AUTH),
+            patch("tradex.data_sources.kpl_fetchers._kpl_get", return_value=payload),
+        ):
             got = fetch_kpl_bidding_payload(date="20261202")
         assert got["status"] == 1
         assert len(got["info"]) == 1
