@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
 
 ---
 
-## [Unreleased]
+## [3.13.0] - 2027-01-01（akshare 1.20.21→1.21.6 升级：21 接口改名适配 + 腾讯口径归一为手 + 旧名护栏挂门）
+
+### Changed（DEP-AKSHARE-121 T1/T2 · 依赖下界提升与接口改名适配，2027-01-01）
+- **akshare 1.20.21→1.21.6**（依赖下界提升，对外部用户属破坏性变更 → MINOR 3.13.0，老板 2027-01-01 拍板）：
+  `tradex/pyproject.toml` / `tradex/requirements.txt` / `tradex/uv.lock` 三处声明与锁定同步为 `akshare>=1.21.6,<1.22`
+  （commit `88793fe`，锁文件仅 akshare 及其传递依赖变化）；`requires-python` 由 `>=3.11` 提升为 `>=3.11.5`
+  （akshare 1.21.6 元数据要求，不改则 `uv lock` 不可解）；双环境落地（dev `tradex/.venv` + WorkBuddy 网关 venv 均
+  1.21.6，网关 `pip check` 无损坏依赖、pandas 未跨大版本）；TradeX 跨仓连带 re-lock 至 1.21.6（TradeX commit `0eaf116`）
+- **21 个 akshare 接口改名适配**（上游 1.20.41–46 集中改名，1.21.6 下旧名调用即 `AttributeError`，且 1.20.55 起
+  旧名不自动转发）：26 处调用点 / 20 个函数 / 5 个源文件（`akshare_fetchers.py` / `akshare_backup.py` /
+  `akshare_pools.py` / `astock_signals/convertible_bond.py` / `astock_signals/indicators.py`）+ 10 个测试 mock 文件
+  同步（commit `43618eb`）；TradeX 仓 `etf_scan_baseline.py` 1 处旧名（`tool_trade_date_hist_sina` →
+  `calendar_trade_date_hist_sina`）同批适配；动态名字表 `_POOL_AK_FUNCS` 等 8 个名字 1.21.6 下 `hasattr` 全真；
+  全仓旧名零引用由静态护栏机械保证（见 Added）
 
 ### Changed（DEP-AKSHARE-121 T3 · akshare 1.21.6 语义 / 口径 / 默认日期适配）
 - **口径统一为「手」（腾讯日 K 备源）**：akshare 1.21.6 将腾讯日 K 的 volume 统一为「股」（1.20.21 为手），
@@ -35,6 +48,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/lang/zh-CN/
   此前显式传 `start_date=""` / `end_date=""`，akshare 会把空串切成 `"--"` 打给 chinabond → 1.20.21 实测抛
   `ValueError: No tables found`（1.21.6 下同样失败）。改为不传参吃上游默认窗口（1.21.6 默认 `20251123`–`20261113`），
   实测返回 726 行非空（日期 2025-11-24 ~ 2026-11-13）。
+- **雪球热榜仍不可用（上游收益项，升级不解决）**：`stock_hot_deal_xq` / `stock_hot_follow_xq` / `stock_hot_tweet_xq`
+  在 1.20.21 与 1.21.6 实测均 `NetworkError`（akshare `stock_hot_xq.py` 请求雪球热榜端点返回非 JSON），
+  升级不解决，本单不修、仅留档。
+
+### Added（DEP-AKSHARE-121 T4 · 旧名静态护栏挂门 + 网络探针固化，2027-01-01）
+- **`scripts/check_akshare_names.py`（挂全量门）**：扫 `tradex/src` + `tests` + `tradex/tests` + `scripts`，
+  命中 21 个旧名即 FAIL（清单三列可维护：旧名 → 新名 → 改名版本，下次上游改名只补行）；`news_cctv` 按上下文
+  白名单（公共 endpoint 键与 docstring 枚举不误报，只拦属性访问 / import / getattr 形态）；动态名字表
+  （`_POOL_AK_FUNCS` 等）8 个名字在当前安装的 akshare 下 `hasattr` 校验。由 `tests/test_guard_checks.py` 挂载
+  （与 `check_dep_sync` / `check_undeclared_imports` / `check_pyflakes` 同口径，CLI 保留）
+- **`scripts/probe_akshare_surface.py`（仅 CLI，不挂门）**：21 个新名 `hasattr` + 关键接口真实取值抽样
+  （公告窗口 / 指数 volume 口径 / 交易日历覆盖 / legu 可用性）；真连网探针不进全量回归，避免门不稳定
+- 全量门随本单演进：T1 基线 **1973 passed** → T3 新增 8 例语义单测（`tests/test_akshare_1216_semantics.py`）
+  → **1981 passed** → T4 挂门 `test_akshare_names` → **1982 passed**（8 skipped / 43 deselected 全程零漂移）
 
 ---
 

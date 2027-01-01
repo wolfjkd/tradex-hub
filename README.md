@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Tools-202-orange.svg" alt="MCP Tools"/>
   <img src="https://img.shields.io/badge/Endpoints-90-blue.svg" alt="REST Endpoints"/>
   <img src="https://img.shields.io/badge/License-Apache--2.0-yellow.svg" alt="License"/>
-  <img src="https://img.shields.io/badge/Version-3.12.0-blue.svg" alt="Version"/>
+  <img src="https://img.shields.io/badge/Version-3.13.0-blue.svg" alt="Version"/>
 </p>
 
 ---
@@ -552,6 +552,7 @@ cat VERSION                    # 最简：发布版本号单一真源
 
 | 版本 | 日期 | 关键里程碑 |
 |------|------|-----------|
+| **v3.13.0** | 2027-01-01 | **akshare 1.20.21→1.21.6**（DEP-AKSHARE-121，依赖下界提升，MINOR 破坏性变更）：声明三处同步 `akshare>=1.21.6,<1.22`（`88793fe`）+ `requires-python >=3.11`→`>=3.11.5` + 双环境落地（dev venv + WorkBuddy 网关 venv）；**21 个接口改名适配**（上游 1.20.41–46 集中改名，26 处调用点 / 20 函数 / 5 文件 + 10 测试 mock 文件，`43618eb`）+ TradeX 跨仓 1 处（`0eaf116`）；**口径归一为「手」**：腾讯日 K 备源（`index_zh_daily_tx` 1.21.6 起 8 列 / `stock_zh_a_hist_tx`）volume 上游统一为股，本仓统一 `/100` 回手对齐东财主源（eltdx 独立源交叉核对 ratio=1.0，请勿改回 ×100），`index_daily_amount` 的 amount 由「仅东财源有」变为「腾讯源也有（元，标 `_amount_source="tx"`）」；`stock_notice_report` 默认公告窗口 2022-05-11→近端（上游 1.20.57 默认日期刷新）；`bond_china_yield` 修复显式空串既存隐患（改吃上游默认窗口，实测 726 行）；**静态护栏挂门**（`scripts/check_akshare_names.py`：21 旧名零引用 + 动态名字表 hasattr 校验）+ 网络探针 `scripts/probe_akshare_surface.py`（仅 CLI）；全量门 1973→**1982 passed** / 8 skipped / 43 deselected 零漂移；legu 主源实测被乐咕 WAF/登录墙拦截未转正（`index_news_sentiment` 注册不变，链路降级备源 ths_distribution 取数正常）；雪球热榜两版均 NetworkError，升级不解决。tag/Release 待授权 |
 | **v3.12.0** | 2026-12-31 | ① **KPL 市场情绪页三面板 + 情绪序列**：7 个新数据类型 + 7 个新 MCP 工具（MCP **195→202**，类型 118→125，注册 163→170）——市场量能 / 涨跌统计 / 涨停表现 / 情绪历史 / 破板率历史 / 赚钱效应 / 破板下钻，口径纯函数化 + `docs/KPL_API_MAP.md`。② **KPL 竞价榜鉴权与权限位诊断**：`fetch_kpl_bidding` 补 `Token`/`UserID` 鉴权（缺凭据显式抛业务异常，不再静默空表）+ `fetch_kpl_bidding_payload` 保留 `status` 权限位 + `scripts/check_kpl_credential.py` 凭据/权限位双检 + `data_sources/kpl_auth.py` 自有账号登录与 `scripts/kpl_login.py`。③ **eltdx 3.3.7→3.4.3**（DEP-ELTDX-343，依赖下界提升，MINOR）：三处声明与锁定同步（`88fa6a7`）+ 双环境落地（dev venv + WorkBuddy 网关 venv）+ 33 调用路径签名零变更 + 双版本取值对照 49 项全部 PASS + 三链路真实回归 + 全量门零漂移 **1973 passed / 8 skipped / 43 deselected**；**行为变化：指数代码 K 线「成交量」列为旧值 ×100**（上游 3.4.2 修正单位，旧值偏小 100 倍），个股 / ETF 不变；akshare 冻结 1.20.21。tag/Release 待授权 |
 | **v3.11.0** | 2026-12-01 | eltdx 3.3.2→3.3.7 依赖下界提升（DEP-ELTDX-337，MINOR 破坏性变更）：双环境落地 + 33 调用面审计零签名变更 + 三链路 13/13 真实回归；akshare 冻结 1.20.21（声明补 `<1.20.41` 上限）。② **质量卫生批 #63/#64**：F401/F841 全仓清零 + pyflakes 三合门 + `_code6` 同义收敛。③ **FUTBASIS 期指升贴水下沉 hub**（老板方案 B）：新 MCP 工具 `get_index_futures_basis`（**194→195**，IF/IH/IC/IM 四品种 snapshot/trend/chain/intraday 四视图）+ 新 REST `/api/v1/futures/basis`（**89→90**，双入口同源）+ 7727 独立取数层 + 缓存「过期先返旧值 + 单飞后台刷新 + 启动预热」+ `get_stale` 新原语；双端一致性回归脚本 + 黄金样本 fixture 永久保留，两轮真连零差异。全量门 1567→**1799 passed**；看板侧 FUTB-06 改 re-export shim（TradeX 仓 `515be36`，前端零改动） |
 | **v3.10.0** | 2026-11-30 | 境外官方公告源 OFFSRC-00 全量完工 + 月度金融日历：① **七源接入** Fed/SEC EDGAR/MSCI/FTSE/HKEX/BEA（BLS 代码保留、老板 2026-11-30 裁决放弃 Key），MCP 192→194 / REST 83→85 / 类型 115→116；② **月度金融日历 4 REST 端点**（宏观日历 / 财报日历 + 限售解禁 2 端点），REST 85→89 / 类型 116→118 / 注册 161→163；③ 7×24 快讯死域名迁移 awtmt + BEA NIPA 参数修正；④ Fed 公告摘要中文类别前缀 + MSCI 单次自动重试；⑤ **QI-DOC-28** 生成器兼容引用注册（194/194）并挂门。测试 1463→1553 |
